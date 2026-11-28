@@ -40,7 +40,7 @@ services:
     command: >
       sh -c "
         alembic upgrade head &&
-        uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app
+        uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app --reload-dir mcp_server
       "
 
   # MCP server as a streamable-HTTP sidecar. The in-app agent connects to it at
@@ -61,7 +61,8 @@ services:
       MCP_HOST: 0.0.0.0        # bind all interfaces so the app container can reach it
       MCP_PORT: "3001"
       MCP_TRANSPORT: http
-    command: python -m mcp_server.main
+      WATCHFILES_FORCE_POLLING: "true"
+    command: watchfiles "python -m mcp_server.main" mcp_server
 
   db:
     image: postgres:18

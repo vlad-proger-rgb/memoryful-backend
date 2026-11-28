@@ -132,8 +132,8 @@ single key to override. `mcp_server/pytest.ini` is dead: pytest picks the root
   cache silently never hits, with no error anywhere.
 - **MCP tool schemas are cached, the tool objects are not** (`app/ai/mcp.py`). Each
   LangChain tool carries the user's bearer in its connection, so a shared tool would call
-  the MCP server as the wrong user. The schemas are fetched once per process, so the app
-  needs a restart to see new MCP tools.
+  the MCP server as the wrong user. The schemas are fetched once per process; locally the app
+  also reloads on `mcp_server/` changes, so a new tool shows up without a restart.
 - **`statement_cache_size: 0`** in the engine's `connect_args` is required by Neon's pooled
   endpoint — PgBouncer transaction pooling is incompatible with asyncpg's prepared-statement
   cache. Removing it breaks production and nothing local.
