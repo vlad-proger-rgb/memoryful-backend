@@ -12,7 +12,7 @@ from app.ai.services.week import last_finished_week, week_of
 from app.constants import CACHE_TTL_AI_CONTENT
 from app.core.cache import cached
 from app.core.database import get_db
-from app.core.deps import get_current_user, get_session_id
+from app.core.deps import get_current_user, get_session_id, require_ai_budget
 from app.enums import AiRunTrigger, CacheNamespace
 from app.models import WeekDigest
 from app.schemas import Msg, WeekDigestInDB
@@ -51,7 +51,7 @@ async def get_week_digests(
     )
 
 
-@router.post("/generate", response_model=Msg[None])
+@router.post("/generate", response_model=Msg[None], dependencies=[Depends(require_ai_budget)])
 async def request_week_digest(
     user_id: Annotated[UUID, Depends(get_current_user())],
     session_id: Annotated[UUID, Depends(get_session_id)],

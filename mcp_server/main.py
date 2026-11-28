@@ -2,6 +2,7 @@ from fastmcp import FastMCP
 
 from .settings import MCP_HOST, MCP_PORT, MCP_TRANSPORT
 from .tools import (
+    ai_usage,
     days,
     insights,
     months,
@@ -41,6 +42,9 @@ mcp.tool()(week_digests.get_week_digest)
 
 # workspaces tools
 mcp.tool()(workspaces.get_my_workspace)
+
+# AI usage tools
+mcp.tool()(ai_usage.get_my_ai_usage)
 
 if __name__ == "__main__":
     # stdio for a desktop client that launches the server directly; streamable-HTTP otherwise.

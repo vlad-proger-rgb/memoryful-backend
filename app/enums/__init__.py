@@ -5,6 +5,7 @@ from .emails import EmailTemplate
 from .font_awesome import IconStyle
 from .gateway import Gateway
 from .insight import InsightKind
+from .plan import Plan
 from .provider import Provider
 from .redis import RedisPrefix
 from .sorting import DaySortField, SortOrder
@@ -22,6 +23,7 @@ __all__ = [
     "Gateway",
     "IconStyle",
     "InsightKind",
+    "Plan",
     "Prompt",
     "Provider",
     "RedisPrefix",

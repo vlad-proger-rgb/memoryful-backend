@@ -4,10 +4,11 @@ from functools import lru_cache
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.interfaces import ORMOption
 
+from app.ai.budget import get_ai_usage
 from app.core.config import redis
 from app.core.database import get_db
 from app.core.security import (
@@ -62,6 +63,20 @@ def get_current_user(
 
 async def get_session_id(token: Annotated[str, Depends(oauth2_scheme)]) -> UUID:
     return (await _access_claims(token)).session_id
+
+
+async def require_ai_budget(
+    # Function scope: a streamed route would otherwise hold this connection until the stream ends.
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    user_id: Annotated[UUID, Depends(get_current_user())],
+) -> None:
+    usage = await get_ai_usage(db, user_id)
+    if usage.is_over_budget:
+        raise HTTPException(
+            429,
+            "You've used this month's AI budget. "
+            f"It resets on {usage.resets_at:%B} {usage.resets_at.day}.",
+        )
 
 
 @lru_cache

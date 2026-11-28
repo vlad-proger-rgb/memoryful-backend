@@ -8,6 +8,7 @@ from openai import OpenAIError
 from sqlalchemy import and_, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.budget import is_over_budget
 from app.ai.errors import handle_openai_model_error
 from app.ai.schemas import AIItemList, AiRunMetadata
 from app.ai.tracing import ai_run_config
@@ -78,6 +79,12 @@ async def generate_day_insights(
 
         if day.ai_generated_at is not None and day.updated_at <= day.ai_generated_at:
             logger.info("Day %s for user %s is already current, skipping", timestamp, user_id)
+            return
+
+        if await is_over_budget(db, user_id):
+            logger.info(
+                "User %s is over the monthly AI budget, skipping day %s", user_id, timestamp
+            )
             return
 
         model = await get_chat_model_for(db, user_id=user_id, purpose=AnalysisPurpose.day)

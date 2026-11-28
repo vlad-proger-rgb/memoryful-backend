@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.services.completions import ChatAgent
 from app.core.database import AsyncSessionLocal, get_db
-from app.core.deps import get_current_user, get_session_id
+from app.core.deps import get_current_user, get_session_id, require_ai_budget
 from app.core.security import oauth2_scheme
 from app.schemas import CompletionCreate, CompletionResponse, Msg
 
@@ -22,7 +22,7 @@ router = APIRouter(
 )
 
 
-@router.post("/", response_model=Msg[CompletionResponse])
+@router.post("/", response_model=Msg[CompletionResponse], dependencies=[Depends(require_ai_budget)])
 async def create_completion(
     db: Annotated[AsyncSession, Depends(get_db)],
     user_id: Annotated[UUID, Depends(get_current_user())],
@@ -63,7 +63,7 @@ def _sse(event: dict) -> str:
     return f"data: {json.dumps(event)}\n\n"
 
 
-@router.post("/stream")
+@router.post("/stream", dependencies=[Depends(require_ai_budget)])
 async def stream_completion(
     user_id: Annotated[UUID, Depends(get_current_user())],
     session_id: Annotated[UUID, Depends(get_session_id)],

@@ -1,9 +1,10 @@
 from uuid import UUID
 
-from sqlalchemy import ForeignKey
+from sqlalchemy import Enum, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.enums import Plan
 from app.models._mixins import IDMixin, TimestampWithUpdateMixin
 
 
@@ -15,6 +16,9 @@ class User(Base, IDMixin, TimestampWithUpdateMixin):
     email: Mapped[str] = mapped_column(unique=True)
     google_sub: Mapped[str | None] = mapped_column(unique=True, default=None)
     is_enabled: Mapped[bool] = mapped_column(default=True)
+    plan: Mapped[Plan] = mapped_column(
+        Enum(Plan, native_enum=False, length=32), default=Plan.free, server_default=Plan.free
+    )
     first_name: Mapped[str | None]
     age: Mapped[int | None]
     bio: Mapped[str | None]

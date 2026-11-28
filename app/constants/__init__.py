@@ -17,6 +17,7 @@ from .cache import (
 )
 from .google import GOOGLE_ISSUERS, GOOGLE_NONCE_EXPIRE_MINUTES
 from .media import VIDEO_EXTENSIONS
+from .plan import PLAN_LIMITS, PlanLimits
 
 __all__ = [
     "ALGORITHM",
@@ -30,6 +31,7 @@ __all__ = [
     "GLOBAL_SCOPE",
     "GOOGLE_ISSUERS",
     "GOOGLE_NONCE_EXPIRE_MINUTES",
+    "PLAN_LIMITS",
     "REFRESH_REUSE_GRACE_SECONDS",
     "TOKENS_PER_PRICE_UNIT",
     "VERIFICATION_CODE_EXPIRE_MINUTES",
@@ -37,4 +39,5 @@ __all__ = [
     "VIDEO_EXTENSIONS",
     "WEEK_DIGEST_MAX_RETRIES",
     "WEEK_DIGEST_RETRY_COUNTDOWN",
+    "PlanLimits",
 ]

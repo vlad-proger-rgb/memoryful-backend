@@ -1,6 +1,7 @@
 from pydantic import BaseModel
 
 from .ai_model_preference import PurposeModel, PurposeModelIn
+from .ai_usage import AiUsage
 from .chat import (
     ChatCreate,
     ChatDetail,
@@ -44,6 +45,7 @@ from .workspace import (
 )
 
 __all__ = [
+    "AiUsage",
     "AuthResponse",
     "ChatCreate",
     "ChatDetail",

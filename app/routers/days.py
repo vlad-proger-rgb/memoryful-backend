@@ -20,7 +20,7 @@ from sqlalchemy.sql.base import ExecutableOption
 from app.constants import CACHE_TTL_DAYS
 from app.core.cache import cached, clear_cache
 from app.core.database import get_db
-from app.core.deps import StorageServiceDep, get_current_user, get_session_id
+from app.core.deps import StorageServiceDep, get_current_user, get_session_id, require_ai_budget
 from app.core.storage.utils import as_key_set
 from app.enums import AiRunTrigger, CacheNamespace
 from app.enums.sorting import DaySortField, SortOrder
@@ -457,7 +457,9 @@ async def create_day(
     return Msg(code=201, msg="Day created")
 
 
-@router.post("/{timestamp}/complete", response_model=Msg[None])
+@router.post(
+    "/{timestamp}/complete", response_model=Msg[None], dependencies=[Depends(require_ai_budget)]
+)
 async def complete_day(
     db: Annotated[AsyncSession, Depends(get_db)],
     user_id: Annotated[UUID, Depends(get_current_user())],

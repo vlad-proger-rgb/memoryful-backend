@@ -4,7 +4,7 @@ A Model Context Protocol (MCP) server that provides read-only access to the Memo
 
 ## Features
 
-- **15 Read-only Tools** for accessing Memoryful data
+- **16 Read-only Tools** for accessing Memoryful data
 - **Comprehensive Coverage** of all main entities (days, months, insights, week digests, tags, trackables, workspaces)
 - **Error Handling** with proper logging through MCP context
 - **Modern Python** using type hints and async/await
@@ -46,6 +46,10 @@ A Model Context Protocol (MCP) server that provides read-only access to the Memo
 ### Workspaces
 
 - `get_my_workspace` - Get the current user's workspace settings
+
+### AI usage
+
+- `get_my_ai_usage` - Get this month's AI spend against the plan's budget, and when it resets
 
 ## Installation
 
@@ -131,6 +135,7 @@ mcp_server/
 ├── schemas/             # Pydantic response wrapper
 │   └── __init__.py
 ├── tools/               # Tool implementations
+│   ├── ai_usage.py
 │   ├── days.py
 │   ├── months.py
 │   ├── insights.py
@@ -140,6 +145,7 @@ mcp_server/
 │   └── workspaces.py
 ├── tests/               # Unit tests
 │   ├── conftest.py
+│   ├── test_ai_usage.py
 │   ├── test_days.py
 │   ├── test_months.py
 │   ├── test_insights.py

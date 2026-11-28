@@ -8,6 +8,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.ai.budget import is_over_budget
 from app.ai.schemas import AiRunMetadata, WeekDigestDraft, bounded_week_digest_draft
 from app.ai.tracing import ai_run_config
 from app.ai.utils import build_chat_model, get_chat_model_for, load_prompt
@@ -121,7 +122,7 @@ async def generate_week_digest_for_user(
     session_id: UUID | None = None,
     allow_incomplete: bool = False,
 ) -> bool:
-    """Digest one finished week. Returns False if the user wrote nothing that week.
+    """Digest one finished week. Returns False if the user wrote nothing or is over budget.
 
     Raises `WeekNotReady` unless `allow_incomplete`, when days still lack their own AI.
     """
@@ -129,6 +130,12 @@ async def generate_week_digest_for_user(
         days, insights, suggestions = await _load_week(db, user_id=user_id, week=week)
         if not days:
             logger.info("No days for user %s in week of %s, skipping", user_id, week.start)
+            return False
+
+        if await is_over_budget(db, user_id):
+            logger.info(
+                "User %s is over the monthly AI budget, skipping week %s", user_id, week.start
+            )
             return False
 
         pending = _days_pending_ai(days)
