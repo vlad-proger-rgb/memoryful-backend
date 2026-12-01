@@ -112,7 +112,7 @@ class ChatAgent:
         if chat_id is None:
             if not model_id:
                 raise HTTPException(400, "model_id is required to start a new chat")
-            chat = await self.store.create(user_id, model_id, title=_derive_title(content))
+            chat = await self.store.new(user_id, model_id, title=_derive_title(content))
         else:
             chat = await self.store.load(chat_id, user_id)
 
@@ -153,7 +153,7 @@ class ChatAgent:
         if chat_id is None:
             if not model_id:
                 raise HTTPException(400, "model_id is required to start a new chat")
-            chat = await self.store.create(user_id, model_id, title=_derive_title(content))
+            chat = await self.store.new(user_id, model_id, title=_derive_title(content))
         else:
             chat = await self.store.load(chat_id, user_id)
 

@@ -2,7 +2,7 @@ import datetime as dt
 import json
 import logging
 from typing import Any, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import CursorResult, select, update
@@ -116,6 +116,16 @@ class ChatStore:
         await self._invalidate_list(user_id)
         return chat
 
+    async def new(self, user_id: UUID, model_id: UUID, title: str) -> Chat:
+        """An unsaved chat; `persist` writes it, so a turn that never finishes leaves no row."""
+        chat_model = await self.db.get(ChatModel, model_id)
+        if not chat_model:
+            raise HTTPException(404, "Chat Model not found")
+
+        chat = Chat(id=uuid4(), user_id=user_id, model_id=model_id, title=title, messages=[])
+        chat.chat_model = chat_model
+        return chat
+
     async def rename(self, chat_id: UUID, user_id: UUID, title: str) -> None:
         stmt = (
             update(Chat)
@@ -145,6 +155,7 @@ class ChatStore:
         """Commit pending changes (e.g. appended messages), refresh cache from a
         clean reload, return it."""
         chat.updated_at = dt.datetime.now(dt.UTC)
+        self.db.add(chat)
         await self.db.commit()
 
         fresh = await self.load(chat.id, user_id)
