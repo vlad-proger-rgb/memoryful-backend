@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.services.chats import ChatStore
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.schemas import ChatCreate, ChatDetail, ChatListItem, ChatUpdate, Msg
+from app.schemas import ChatDetail, ChatListItem, ChatUpdate, Msg
 
 router = APIRouter(
     prefix="/chats",
@@ -35,16 +35,6 @@ async def get_chat(
 ) -> Msg[ChatDetail]:
     detail = await ChatStore(db).get(id, user_id)
     return Msg(code=200, msg="Chat retrieved", data=detail)
-
-
-@router.post("/", response_model=Msg[ChatDetail])
-async def create_chat(
-    db: Annotated[AsyncSession, Depends(get_db)],
-    user_id: Annotated[UUID, Depends(get_current_user())],
-    data: ChatCreate,
-) -> Msg[ChatDetail]:
-    chat = await ChatStore(db).create(user_id, data.model_id, title=data.title or "New chat")
-    return Msg(code=200, msg="Chat created", data=ChatDetail.model_validate(chat))
 
 
 @router.put("/{id}", response_model=Msg[None])

@@ -27,12 +27,6 @@ class ChatUpdate(CamelModel):
     messages: list[MessageSchema] | None = None
 
 
-class ChatCreate(CamelModel):
-    title: str
-    model_id: UUID
-    messages: list[MessageSchema]
-
-
 class ChatBase(CamelModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
