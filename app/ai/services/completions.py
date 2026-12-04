@@ -1,3 +1,4 @@
+import asyncio
 import datetime as dt
 import logging
 from collections.abc import AsyncIterator
@@ -11,7 +12,7 @@ from app.ai.context import ChatContextBuilder
 from app.ai.mcp import load_mcp_tools
 from app.ai.schemas import AiRunMetadata
 from app.ai.services.chats import ChatStore
-from app.ai.tracing import ai_run_config
+from app.ai.tracing import ai_run_config, usage_recorder
 from app.ai.utils import build_chat_model
 from app.enums import AiRunName, AiRunTrigger, AiUsagePurpose
 from app.models import Chat
@@ -238,30 +239,37 @@ class ChatAgent:
         metadata = self._run_metadata(
             chat, session_id=session_id, streamed=True, history_messages=len(history)
         )
-        config = ai_run_config(metadata)
+        recorder = usage_recorder(metadata)
+        config = ai_run_config(metadata, recorder)
 
-        if access_token:
-            emitted = False
-            try:
-                async for event in self._stream_agent(
-                    llm, config, system_prompt, history, access_token
-                ):
-                    emitted = True
-                    yield event
-            except Exception:
-                logger.exception("MCP agent stream failed (emitted=%s)", emitted)
-                if emitted:
-                    yield {
-                        "type": "error",
-                        "message": "The assistant stopped early. Please try again.",
-                    }
+        try:
+            if access_token:
+                emitted = False
+                try:
+                    async for event in self._stream_agent(
+                        llm, config, system_prompt, history, access_token
+                    ):
+                        emitted = True
+                        yield event
+                except Exception:
+                    logger.exception("MCP agent stream failed (emitted=%s)", emitted)
+                    if emitted:
+                        yield {
+                            "type": "error",
+                            "message": "The assistant stopped early. Please try again.",
+                        }
+                        return
+                    fallback = metadata.model_copy(update={"agent_failed": True})
+                    config = ai_run_config(fallback, recorder)
+                else:
                     return
-                config = ai_run_config(metadata.model_copy(update={"agent_failed": True}))
-            else:
-                return
 
-        async for event in self._stream_plain(llm, config, system_prompt, history):
-            yield event
+            async for event in self._stream_plain(llm, config, system_prompt, history):
+                yield event
+        except (asyncio.CancelledError, GeneratorExit):
+            if recorder:
+                recorder.record_unfinished()
+            raise
 
     async def _stream_agent(
         self,

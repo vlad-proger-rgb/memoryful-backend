@@ -1,7 +1,7 @@
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import Enum, ForeignKey, Index, Numeric
+from sqlalchemy import Enum, ForeignKey, Index, Numeric, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -23,5 +23,6 @@ class AiUsageEvent(Base, IDMixin, TimestampMixin):
     cached_input_tokens: Mapped[int]
     output_tokens: Mapped[int]
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(18, 12))
+    is_estimated: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     __table_args__ = (Index("ix_ai_usage_events_user_id_created_at", "user_id", "created_at"),)
