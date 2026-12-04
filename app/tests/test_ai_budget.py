@@ -92,7 +92,7 @@ async def test_paid_plan_gets_the_larger_budget(
         ("POST", "/ai/completions/", {"content": "hi"}),
         ("POST", "/ai/completions/stream", {"content": "hi"}),
         ("POST", "/week-digests/generate", None),
-        ("POST", f"/days/{TIMESTAMP}/complete", None),
+        ("POST", f"/days/{TIMESTAMP}/analyze", None),
     ],
 )
 async def test_over_budget_blocks_ai_routes(
@@ -135,7 +135,7 @@ async def test_over_budget_leaves_the_day_incomplete(
     db.add(Day(timestamp=TIMESTAMP, user_id=user.id, city_id=city_id, content="A walk."))
     await _spend(db, user.id, chat_model_id, FREE_BUDGET)
 
-    response = await client.post(f"/days/{TIMESTAMP}/complete", headers=headers)
+    response = await client.post(f"/days/{TIMESTAMP}/analyze", headers=headers)
 
     assert response.status_code == 429, response.text
     day = await db.get(Day, (TIMESTAMP, user.id))

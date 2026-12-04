@@ -458,9 +458,9 @@ async def create_day(
 
 
 @router.post(
-    "/{timestamp}/complete", response_model=Msg[None], dependencies=[Depends(require_ai_budget)]
+    "/{timestamp}/analyze", response_model=Msg[None], dependencies=[Depends(require_ai_budget)]
 )
-async def complete_day(
+async def analyze_day(
     db: Annotated[AsyncSession, Depends(get_db)],
     user_id: Annotated[UUID, Depends(get_current_user())],
     session_id: Annotated[UUID, Depends(get_session_id)],
@@ -477,7 +477,7 @@ async def complete_day(
         await clear_cache(CacheNamespace.days_detail, user_id)
 
     generate_day_ai.delay(str(user_id), timestamp, AiRunTrigger.user, session_id=str(session_id))
-    return Msg(code=200, msg="Day marked as complete")
+    return Msg(code=200, msg="Day analysis started")
 
 
 @router.patch("/{timestamp}/toggle-starred", response_model=Msg[None])
