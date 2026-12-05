@@ -5,7 +5,7 @@ from uuid import UUID
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.output_parsers import PydanticOutputParser
 from openai import OpenAIError
-from sqlalchemy import and_, delete, select
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.budget import is_over_budget
@@ -207,7 +207,7 @@ async def generate_day_insights(
             items=suggestion_items,
         )
 
-        day.ai_generated_at = dt.datetime.now(dt.UTC)
+        day.ai_generated_at = func.now()
         await db.commit()
 
         for namespace in (
