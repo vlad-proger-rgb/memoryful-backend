@@ -34,7 +34,11 @@ def _run_async(coro: "Coroutine[Any, Any, Any]") -> Any:
 
 @celery.task(queue="ai_queue")
 def generate_day_ai(
-    user_id: str, timestamp: int, trigger: str, session_id: str | None = None
+    user_id: str,
+    timestamp: int,
+    trigger: str,
+    session_id: str | None = None,
+    force: bool = False,
 ) -> None:
     from app.ai.services.day import generate_day_insights
 
@@ -44,6 +48,7 @@ def generate_day_ai(
             timestamp=timestamp,
             trigger=AiRunTrigger(trigger),
             session_id=UUID(session_id) if session_id else None,
+            force=force,
         )
     )
 

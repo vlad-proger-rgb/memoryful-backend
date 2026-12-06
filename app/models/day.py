@@ -41,7 +41,6 @@ class Day(Base, TimestampWithUpdateMixin):
     starred: Mapped[bool] = mapped_column(default=False)
     main_image: Mapped[str | None]
     images: Mapped[list[str] | None] = mapped_column(ARRAY(String))
-    completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ai_generated_at: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

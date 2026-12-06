@@ -69,7 +69,12 @@ async def _replace_items(
 
 
 async def generate_day_insights(
-    *, user_id: UUID, timestamp: int, trigger: AiRunTrigger, session_id: UUID | None = None
+    *,
+    user_id: UUID,
+    timestamp: int,
+    trigger: AiRunTrigger,
+    session_id: UUID | None = None,
+    force: bool = False,
 ) -> None:
     async with AsyncSessionLocal() as db:
         day: Day | None = await db.get(Day, (timestamp, user_id))
@@ -77,7 +82,8 @@ async def generate_day_insights(
             logger.warning("No day for user %s at %s", user_id, timestamp)
             return
 
-        if day.ai_generated_at is not None and day.updated_at <= day.ai_generated_at:
+        is_current = day.ai_generated_at is not None and day.updated_at <= day.ai_generated_at
+        if is_current and not force:
             logger.info("Day %s for user %s is already current, skipping", timestamp, user_id)
             return
 

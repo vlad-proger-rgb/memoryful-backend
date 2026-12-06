@@ -209,6 +209,7 @@ async def generate_week_digest_for_user(
         )
 
         await clear_cache(CacheNamespace.week_digests, user_id)
+        await clear_cache(CacheNamespace.days_detail, user_id)
         logger.info(
             "Digested week of %s for user %s from %d days (complete=%s)",
             week.start,

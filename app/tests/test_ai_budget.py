@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.budget import current_period, get_ai_usage
 from app.constants import PLAN_LIMITS
 from app.enums import AiUsagePurpose, Plan
-from app.models import AiUsageEvent, Day
+from app.models import AiUsageEvent
 
 from .conftest import MakeUser
 
@@ -122,24 +122,6 @@ async def test_under_budget_reaches_the_digest_queue(
     response = await client.post("/week-digests/generate", headers=headers)
     assert response.status_code == 200, response.text
     assert len(_no_broker) == 1
-
-
-async def test_over_budget_leaves_the_day_incomplete(
-    client: AsyncClient,
-    db: AsyncSession,
-    make_user: MakeUser,
-    chat_model_id: UUID,
-    city_id: UUID,
-) -> None:
-    user, headers = await make_user()
-    db.add(Day(timestamp=TIMESTAMP, user_id=user.id, city_id=city_id, content="A walk."))
-    await _spend(db, user.id, chat_model_id, FREE_BUDGET)
-
-    response = await client.post(f"/days/{TIMESTAMP}/analyze", headers=headers)
-
-    assert response.status_code == 429, response.text
-    day = await db.get(Day, (TIMESTAMP, user.id))
-    assert day is not None and day.completed_at is None
 
 
 async def test_usage_endpoint_reports_numbers(

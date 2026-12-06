@@ -17,6 +17,7 @@ from sqlalchemy.orm import load_only, selectinload
 from sqlalchemy.sql import Select
 from sqlalchemy.sql.base import ExecutableOption
 
+from app.ai.services.week import week_of
 from app.constants import CACHE_TTL_DAYS
 from app.core.cache import cached, clear_cache
 from app.core.database import get_db
@@ -24,7 +25,7 @@ from app.core.deps import StorageServiceDep, get_current_user, get_session_id, r
 from app.core.storage.utils import as_key_set
 from app.enums import AiRunTrigger, CacheNamespace
 from app.enums.sorting import DaySortField, SortOrder
-from app.models import City, Day, Insight, Tag, TrackableItem, TrackableProgress
+from app.models import City, Day, Insight, Tag, TrackableItem, TrackableProgress, WeekDigest
 from app.schemas import (
     DayCreate,
     DayDetail,
@@ -377,11 +378,26 @@ async def get_day(
         **{k: v for k, v in day.__dict__.items() if not k.startswith("_")},
         "trackable_progresses": trackable_progresses,
         "insights": insights,
+        "locked_by_digest": await _locked_by_digest(db, day),
     }
 
     day_schema = DayDetail.model_validate(day_data)
 
     return Msg(code=200, msg="Day retrieved", data=day_schema)
+
+
+async def _locked_by_digest(db: AsyncSession, day: Day) -> bool:
+    """True when the week's digest was built from this day's current insights: a new analysis
+    would no longer match it. Days the digest missed, or that changed since, stay open."""
+    if day.ai_generated_at is None or day.updated_at > day.ai_generated_at:
+        return False
+    week = week_of(dt.datetime.fromtimestamp(day.timestamp, tz=dt.UTC).date())
+    built_at = await db.scalar(
+        select(WeekDigest.updated_at).where(
+            WeekDigest.user_id == day.user_id, WeekDigest.week_start == week.start
+        )
+    )
+    return built_at is not None and day.ai_generated_at <= built_at
 
 
 async def _resolve_tags(db: AsyncSession, user_id: UUID, tag_ids: list[UUID]) -> list[Tag]:
@@ -465,18 +481,20 @@ async def analyze_day(
     user_id: Annotated[UUID, Depends(get_current_user())],
     session_id: Annotated[UUID, Depends(get_session_id)],
     timestamp: int,
+    force: bool = False,
 ) -> Msg[None]:
     day: Day | None = await db.get(Day, (timestamp, user_id))
     if not day:
         raise HTTPException(404, "Day not found")
 
-    if day.completed_at is None:
-        day.completed_at = dt.datetime.now(dt.UTC)
-        await db.commit()
-        await clear_cache(CacheNamespace.days_list, user_id)
-        await clear_cache(CacheNamespace.days_detail, user_id)
+    if await _locked_by_digest(db, day):
+        raise HTTPException(
+            409, "This week's digest is built from this analysis, so it can't be redone."
+        )
 
-    generate_day_ai.delay(str(user_id), timestamp, AiRunTrigger.user, session_id=str(session_id))
+    generate_day_ai.delay(
+        str(user_id), timestamp, AiRunTrigger.user, session_id=str(session_id), force=force
+    )
     return Msg(code=200, msg="Day analysis started")
 
 
