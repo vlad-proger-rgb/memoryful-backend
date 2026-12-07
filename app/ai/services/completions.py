@@ -13,7 +13,7 @@ from app.ai.mcp import load_mcp_tools
 from app.ai.schemas import AiRunMetadata
 from app.ai.services.chats import ChatStore
 from app.ai.tracing import ai_run_config, usage_recorder
-from app.ai.utils import build_chat_model
+from app.ai.utils import build_chat_model, get_default_chat_model
 from app.enums import AiRunName, AiRunTrigger, AiUsagePurpose
 from app.models import Chat
 from app.schemas import MessageSchema, ToolCallSchema
@@ -98,6 +98,21 @@ class ChatAgent:
         self.store = ChatStore(db)
         self.context = ChatContextBuilder(db)
 
+    async def _open_chat(
+        self, user_id: UUID, chat_id: UUID | None, model_id: UUID | None, content: str
+    ) -> Chat:
+        if chat_id is None:
+            if not model_id:
+                raise HTTPException(400, "model_id is required to start a new chat")
+            return await self.store.new(user_id, model_id, title=_derive_title(content))
+
+        chat = await self.store.load(chat_id, user_id)
+        if model_id and model_id != chat.model_id:
+            chat.chat_model = await self.store.active_model(model_id)
+        elif not chat.chat_model.is_active:
+            chat.chat_model = await get_default_chat_model(self.db)
+        return chat
+
     async def run_completion(
         self,
         user_id: UUID,
@@ -110,12 +125,7 @@ class ChatAgent:
     ) -> tuple[Chat, MessageSchema]:
         is_new_chat = chat_id is None
 
-        if chat_id is None:
-            if not model_id:
-                raise HTTPException(400, "model_id is required to start a new chat")
-            chat = await self.store.new(user_id, model_id, title=_derive_title(content))
-        else:
-            chat = await self.store.load(chat_id, user_id)
+        chat = await self._open_chat(user_id, chat_id, model_id, content)
 
         system_prompt = await self.context.system_prompt(user_id)
         await self.db.commit()
@@ -151,12 +161,7 @@ class ChatAgent:
         """
         is_new_chat = chat_id is None
 
-        if chat_id is None:
-            if not model_id:
-                raise HTTPException(400, "model_id is required to start a new chat")
-            chat = await self.store.new(user_id, model_id, title=_derive_title(content))
-        else:
-            chat = await self.store.load(chat_id, user_id)
+        chat = await self._open_chat(user_id, chat_id, model_id, content)
 
         system_prompt = await self.context.system_prompt(user_id)
         await self.db.commit()

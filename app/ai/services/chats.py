@@ -101,12 +101,17 @@ class ChatStore:
 
         return items
 
-    async def new(self, user_id: UUID, model_id: UUID, title: str) -> Chat:
-        """An unsaved chat; `persist` writes it, so a turn that never finishes leaves no row."""
+    async def active_model(self, model_id: UUID) -> ChatModel:
         chat_model = await self.db.get(ChatModel, model_id)
         if not chat_model:
             raise HTTPException(404, "Chat Model not found")
+        if not chat_model.is_active:
+            raise HTTPException(400, "This model is no longer available")
+        return chat_model
 
+    async def new(self, user_id: UUID, model_id: UUID, title: str) -> Chat:
+        """An unsaved chat; `persist` writes it, so a turn that never finishes leaves no row."""
+        chat_model = await self.active_model(model_id)
         chat = Chat(id=uuid4(), user_id=user_id, model_id=model_id, title=title, messages=[])
         chat.chat_model = chat_model
         return chat

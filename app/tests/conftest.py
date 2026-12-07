@@ -126,7 +126,7 @@ async def city_id(db: AsyncSession) -> UUID:
 async def chat_model_id(db: AsyncSession) -> UUID:
     """AI rows need a model. The catalog sync that fills the table runs on app startup,
     which a migrated-from-scratch database has never had, so make one when it is empty."""
-    found = await db.scalar(select(ChatModel.id).limit(1))
+    found = await db.scalar(select(ChatModel.id).where(ChatModel.is_active == True).limit(1))
     if found is not None:
         return found
 
