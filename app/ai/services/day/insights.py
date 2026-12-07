@@ -64,8 +64,6 @@ async def _replace_items(
             for item in items
         ]
     )
-    await db.commit()
-    logger.info("Stored %d %s items for user %s on day %s", len(items), kind, user_id, timestamp)
 
 
 async def generate_day_insights(
@@ -177,15 +175,6 @@ async def generate_day_insights(
         except OpenAIError as e:
             handle_openai_model_error(e)
 
-        await _replace_items(
-            db,
-            user_id=user_id,
-            model_id=model.id,
-            timestamp=timestamp,
-            kind=InsightKind.observation,
-            items=insight_items,
-        )
-
         suggestions_context = "\n".join(
             [
                 day_context,
@@ -204,21 +193,35 @@ async def generate_day_insights(
         except OpenAIError as e:
             handle_openai_model_error(e)
 
-        await _replace_items(
-            db,
-            user_id=user_id,
-            model_id=model.id,
-            timestamp=timestamp,
-            kind=InsightKind.suggestion,
-            items=suggestion_items,
-        )
+        for kind, items in (
+            (InsightKind.observation, insight_items),
+            (InsightKind.suggestion, suggestion_items),
+        ):
+            await _replace_items(
+                db,
+                user_id=user_id,
+                model_id=model.id,
+                timestamp=timestamp,
+                kind=kind,
+                items=items,
+            )
 
         day.ai_generated_at = func.now()
+
         await db.commit()
 
+        logger.info(
+            "Stored %d observations and %d suggestions for user %s on day %s",
+            len(insight_items),
+            len(suggestion_items),
+            user_id,
+            timestamp,
+        )
+
+        # Day caches first: a poller that sees new insights then reads the day.
         for namespace in (
-            CacheNamespace.insights,
             CacheNamespace.days_detail,
             CacheNamespace.days_list,
+            CacheNamespace.insights,
         ):
             await clear_cache(namespace, user_id)
