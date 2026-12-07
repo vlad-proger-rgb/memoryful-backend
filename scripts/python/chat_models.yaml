@@ -2,7 +2,7 @@
 # List order is the selector order, and the first model is the default.
 # Regenerate app/ai/chat_models.json after editing: see generate_chat_models.py.
 
-- google-vertex/gemini-2.5-flash-lite
+- google-vertex/gemini-3.5-flash-lite
 - google-vertex/gemini-3.1-flash-lite
 
 - source: anthropic/claude-haiku-4-5

@@ -1,15 +1,15 @@
 {
   "models": [
     {
-      "slug": "gemini-2.5-flash-lite",
-      "label": "Gemini 2.5 Flash-Lite",
+      "slug": "gemini-3.5-flash-lite",
+      "label": "Gemini 3.5 Flash Lite",
       "provider": "google",
       "gateway": "google",
-      "provider_model": "gemini-2.5-flash-lite",
+      "provider_model": "gemini-3.5-flash-lite",
       "no_sampling": false,
-      "input_price": 0.1,
-      "cached_input_price": 0.01,
-      "output_price": 0.4,
+      "input_price": 0.3,
+      "cached_input_price": 0.03,
+      "output_price": 2.5,
       "context_limit": 1048576,
       "output_limit": 65536
     },
