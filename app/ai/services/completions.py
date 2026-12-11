@@ -135,9 +135,11 @@ class ChatAgent:
         )
         chat.messages = [*chat.messages, _dump(user_message)]
 
-        reply_text = await self._generate_reply(chat, system_prompt, access_token, session_id)
+        reply_text, tools = await self._generate_reply(
+            chat, system_prompt, access_token, session_id
+        )
         assistant_message = MessageSchema(
-            role="assistant", content=reply_text, created_at=dt.datetime.now(dt.UTC)
+            role="assistant", content=reply_text, tools=tools, created_at=dt.datetime.now(dt.UTC)
         )
 
         chat.messages = [*chat.messages, _dump(assistant_message)]
@@ -157,8 +159,7 @@ class ChatAgent:
     ) -> AsyncIterator[dict]:
         """Same turn as `run_completion`, but yielded as events: a `start`, then
         `token` / `toolCall` / `toolResult` as they happen, then `done` once the
-        reply is persisted. Only the final text is stored (tool steps are transient).
-        """
+        reply is persisted."""
         is_new_chat = chat_id is None
 
         chat = await self._open_chat(user_id, chat_id, model_id, content)
@@ -326,7 +327,7 @@ class ChatAgent:
         system_prompt: str,
         access_token: str | None,
         session_id: UUID | None,
-    ) -> str:
+    ) -> tuple[str, list[ToolCallSchema]]:
         """Reply to the chat's current history. With a bearer this runs the MCP loop;
         without one (or on any MCP failure) it falls back to plain completion."""
         from langchain_core.messages import SystemMessage
@@ -349,7 +350,7 @@ class ChatAgent:
             [SystemMessage(content=system_prompt), *history],
             {**config, "run_name": AiRunName.chat_plain},
         )
-        return _extract_text(response.content)
+        return _extract_text(response.content), []
 
     async def _run_agent(
         self,
@@ -358,7 +359,7 @@ class ChatAgent:
         system_prompt: str,
         history: list,
         access_token: str,
-    ) -> str:
+    ) -> tuple[str, list[ToolCallSchema]]:
         """Run the MCP tool loop over the (cached) tools for this bearer, which the
         MCP server executes as that user (per-user isolation)."""
         from langchain.agents import create_agent
@@ -368,11 +369,19 @@ class ChatAgent:
         agent = create_agent(llm, tools, system_prompt=system_prompt)
         result = await agent.ainvoke({"messages": history}, {**config, "run_name": AiRunName.chat})
 
-        # Persist only the final assistant text: the last AIMessage with non-empty
-        # content (trailing tool-call AIMessages are empty).
-        for message in reversed(result.get("messages", [])):
-            if isinstance(message, AIMessage):
-                text = _extract_text(message.content)
-                if text:
-                    return text
-        return ""
+        replies = [
+            m for m in result.get("messages", [])[len(history) :] if isinstance(m, AIMessage)
+        ]
+        calls = [
+            ToolCallSchema(name=call["name"], args=_tool_args(call.get("args")))
+            for message in replies
+            for call in message.tool_calls
+        ]
+
+        # The reply text is the last AIMessage with non-empty content (trailing
+        # tool-call AIMessages are empty).
+        for message in reversed(replies):
+            text = _extract_text(message.content)
+            if text:
+                return text, calls
+        return "", calls
