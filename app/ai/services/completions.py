@@ -378,10 +378,5 @@ class ChatAgent:
             for call in message.tool_calls
         ]
 
-        # The reply text is the last AIMessage with non-empty content (trailing
-        # tool-call AIMessages are empty).
-        for message in reversed(replies):
-            text = _extract_text(message.content)
-            if text:
-                return text, calls
-        return "", calls
+        texts = (_extract_text(message.content).strip() for message in replies)
+        return "\n\n".join(t for t in texts if t), calls
