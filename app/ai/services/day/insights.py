@@ -2,9 +2,10 @@ import datetime as dt
 import logging
 from uuid import UUID
 
+from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
-from langchain_core.output_parsers import PydanticOutputParser
 from openai import OpenAIError
+from pydantic import ValidationError
 from sqlalchemy import and_, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,8 +28,6 @@ from app.enums import (
 from app.models import Day, Insight
 
 logger = logging.getLogger(__name__)
-
-_PARSER = PydanticOutputParser(pydantic_object=AIItemList)
 
 
 async def _replace_items(
@@ -145,30 +144,24 @@ async def generate_day_insights(
 
         await db.commit()
 
-        async def _invoke_items(
-            *, name: AiRunName, raw_name: AiRunName, prompt: str, context: str
-        ) -> list[dict]:
+        structured_llm = (
+            llm.with_structured_output(AIItemList) | AIItemList.model_validate
+        ).with_retry(
+            retry_if_exception_type=(OutputParserException, ValidationError), stop_after_attempt=2
+        )
+
+        async def _invoke_items(*, name: AiRunName, prompt: str, context: str) -> list[dict]:
             messages: list[BaseMessage] = [
                 SystemMessage(content=system_base),
                 SystemMessage(content=prompt),
                 HumanMessage(content=context),
             ]
-            try:
-                parsed = AIItemList.model_validate(
-                    await llm.with_structured_output(AIItemList).ainvoke(
-                        messages, {**config, "run_name": name}
-                    )
-                )
-            except Exception as e:
-                logger.warning("Structured output failed (%s), parsing the raw reply", e)
-                response = await llm.ainvoke(messages, {**config, "run_name": raw_name})
-                parsed = _PARSER.parse(str(getattr(response, "content", response)))
-            return [item.model_dump() for item in parsed.items]
+            reply = await structured_llm.ainvoke(messages, {**config, "run_name": name})
+            return [item.model_dump() for item in reply.items]
 
         try:
             insight_items = await _invoke_items(
                 name=AiRunName.day_insights,
-                raw_name=AiRunName.day_insights_raw,
                 prompt=insights_prompt,
                 context=day_context,
             )
@@ -186,7 +179,6 @@ async def generate_day_insights(
         try:
             suggestion_items = await _invoke_items(
                 name=AiRunName.day_suggestions,
-                raw_name=AiRunName.day_suggestions_raw,
                 prompt=suggestions_prompt,
                 context=suggestions_context,
             )

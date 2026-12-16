@@ -39,22 +39,8 @@ You will receive user data including:
 - Detailed journal content
 - Previously generated insights and suggestions
 
-## Output Format
+## Icons
 
-Always return responses in valid JSON format with the following structure:
-
-```json
-{
-  "items": [
-    {
-      "description": "Brief, impactful summary",
-      "icon": {"name": "font-awesome-icon-name", "style": "fas"},
-      "content": "Detailed explanation with context and reasoning"
-    }
-  ]
-}
-```
-
-**IMPORTANT**: The `icon` field is REQUIRED for every item. Always include a meaningful Font Awesome icon object with both `name` and `style` properties. Never use null for icons.
+Every item or section you return must have an `icon`: a meaningful Font Awesome icon with both `name` and `style`. Never use null for icons.
 
 Remember: Your goal is to help users understand themselves better and make positive, sustainable changes in their lives.

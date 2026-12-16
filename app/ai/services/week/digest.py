@@ -3,7 +3,7 @@ from uuid import UUID
 
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
-from langchain_core.output_parsers import PydanticOutputParser
+from pydantic import ValidationError
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -29,8 +29,6 @@ from .context import ItemsByDay, build_week_context
 from .window import Week
 
 logger = logging.getLogger(__name__)
-
-_PARSER = PydanticOutputParser(pydantic_object=WeekDigestDraft)
 
 
 def _section_budget(day_count: int) -> int:
@@ -172,24 +170,15 @@ async def generate_week_digest_for_user(
             HumanMessage(content=context),
         ]
 
-        try:
-            digest = WeekDigestDraft.model_validate(
-                await llm.with_structured_output(bounded_week_digest_draft(budget)).ainvoke(
-                    messages, {**config, "run_name": AiRunName.week_digest}
-                )
-            )
-        except Exception as e:
-            logger.warning("Structured digest failed (%s), parsing the raw reply", e)
-            response = await llm.ainvoke(
-                messages, {**config, "run_name": AiRunName.week_digest_raw}
-            )
-            raw = str(getattr(response, "content", response))
-            try:
-                # Unbounded on purpose: a reply that overshoots is still worth keeping.
-                digest = _PARSER.parse(raw)
-            except OutputParserException:
-                logger.exception("Could not parse a digest from a %d-character reply", len(raw))
-                raise
+        structured_llm = (
+            llm.with_structured_output(bounded_week_digest_draft(budget))
+            | WeekDigestDraft.model_validate
+        ).with_retry(
+            retry_if_exception_type=(OutputParserException, ValidationError), stop_after_attempt=2
+        )
+        digest = await structured_llm.ainvoke(
+            messages, {**config, "run_name": AiRunName.week_digest}
+        )
 
         if len(digest.sections) > budget:
             logger.warning(

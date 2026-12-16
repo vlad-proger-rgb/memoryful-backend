@@ -8,6 +8,7 @@ from uuid import UUID
 
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.runnables import RunnableLambda
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,17 +38,12 @@ class FakeLLM:
         self._record()
         yield AIMessageChunk(content="A reply")
 
-    def with_structured_output(self, schema: Any) -> "FakeStructured":
-        return FakeStructured(self)
+    def with_structured_output(self, schema: Any) -> RunnableLambda[Any, AIItemList]:
+        async def reply(messages: Any) -> AIItemList:
+            self._record()
+            return AIItemList(items=[AIItem(description="Walked a lot", content="Many steps.")])
 
-
-class FakeStructured:
-    def __init__(self, llm: FakeLLM) -> None:
-        self.llm = llm
-
-    async def ainvoke(self, messages: Any, config: Any = None) -> AIItemList:
-        self.llm._record()
-        return AIItemList(items=[AIItem(description="Walked a lot", content="Many steps.")])
+        return RunnableLambda(reply)
 
 
 async def test_completion_calls_the_model_without_a_connection(
