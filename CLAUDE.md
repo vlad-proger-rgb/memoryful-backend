@@ -144,7 +144,7 @@ single key to override. `mcp_server/pytest.ini` is dead: pytest picks the root
 
 ## Known defects
 
-Tracked in the **Claude Backlog** column of the TickTick board, not here. Query that column
+Tracked on the TickTick board, mostly in **FastAPI BE** and **Claude Backlog**, not here. Search it
 before assuming any surprising behavior is intended; several things that look like design
 choices are open tasks with write-ups.
 
