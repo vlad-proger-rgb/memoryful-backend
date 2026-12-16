@@ -20,6 +20,7 @@ from app.schemas import MessageSchema, ToolCallSchema
 
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseChatModel
+    from langchain_core.messages import AIMessageChunk
     from langchain_core.runnables import RunnableConfig
 
 logger = logging.getLogger(__name__)
@@ -34,59 +35,10 @@ def _derive_title(content: str) -> str:
     return stripped[:TITLE_MAX_LEN].rstrip() + "..."
 
 
-def _extract_text(content: object) -> str:
-    """Flatten a model reply to plain text. LangChain 1.x (esp. Gemini) can return
-    content blocks, not a string; str() on that leaks a repr, so pull text blocks out."""
-    if isinstance(content, str):
-        return content
-
-    if isinstance(content, list):
-        parts: list[str] = []
-        for block in content:
-            if isinstance(block, str):
-                parts.append(block)
-            elif isinstance(block, dict) and block.get("type") == "text":
-                text = block.get("text")
-                if isinstance(text, str):
-                    parts.append(text)
-        return "".join(parts)
-
-    return str(content)
-
-
 def _dump(message: MessageSchema) -> dict:
     """JSON-mode dump for the `chats.messages` JSON column: `created_at` has to go
     in as an ISO string, not a datetime."""
     return message.model_dump(mode="json")
-
-
-def _tool_args(raw: object) -> dict:
-    """Shrink tool input to something small and JSON-safe for the UI."""
-    if not isinstance(raw, dict):
-        return {}
-    args: dict = {}
-    for key, value in raw.items():
-        if value is None or isinstance(value, (str, int, float, bool)):
-            args[key] = value
-        else:
-            args[key] = str(value)
-    return args
-
-
-def _to_lc_history(messages: list[dict[str, str]]) -> list:
-    """Flat {role, content} history -> LangChain messages. No system message: the
-    plain path prepends it, the agent path passes system_prompt to create_agent."""
-    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-
-    lc_messages: list = []
-    for m in messages:
-        if m["role"] == "user":
-            lc_messages.append(HumanMessage(content=m["content"]))
-        elif m["role"] == "assistant":
-            lc_messages.append(AIMessage(content=m["content"]))
-        elif m["role"] == "system":
-            lc_messages.append(SystemMessage(content=m["content"]))
-    return lc_messages
 
 
 class ChatAgent:
@@ -241,7 +193,7 @@ class ChatAgent:
         emitting anything we fall back to a plain stream; if it fails mid-stream we
         surface an error instead, so the user never sees duplicated text."""
         llm = build_chat_model(chat.chat_model)
-        history = _to_lc_history(chat.messages)
+        history = [{"role": m["role"], "content": m["content"]} for m in chat.messages]
         metadata = self._run_metadata(
             chat, session_id=session_id, streamed=True, history_messages=len(history)
         )
@@ -282,7 +234,7 @@ class ChatAgent:
         llm: "BaseChatModel",
         config: "RunnableConfig",
         system_prompt: str,
-        history: list,
+        history: list[dict[str, str]],
         access_token: str,
     ) -> AsyncIterator[dict]:
         from langchain.agents import create_agent
@@ -291,33 +243,35 @@ class ChatAgent:
         agent = create_agent(llm, tools, system_prompt=system_prompt)
 
         async for event in agent.astream_events(
-            {"messages": history}, {**config, "run_name": AiRunName.chat}
+            {"messages": [*history]}, {**config, "run_name": AiRunName.chat}
         ):
             kind = event.get("event")
             if kind == "on_chat_model_stream":
-                chunk = event.get("data", {}).get("chunk")
-                text = _extract_text(getattr(chunk, "content", "")) if chunk is not None else ""
+                chunk: AIMessageChunk | None = event["data"].get("chunk")
+                text = chunk.text if chunk is not None else ""
                 if text:
                     yield {"type": "token", "text": text}
             elif kind == "on_tool_start":
                 yield {
                     "type": "toolCall",
                     "name": event.get("name", ""),
-                    "args": _tool_args(event.get("data", {}).get("input")),
+                    "args": event["data"].get("input") or {},
                 }
             elif kind == "on_tool_end":
                 yield {"type": "toolResult", "name": event.get("name", "")}
 
     async def _stream_plain(
-        self, llm: "BaseChatModel", config: "RunnableConfig", system_prompt: str, history: list
+        self,
+        llm: "BaseChatModel",
+        config: "RunnableConfig",
+        system_prompt: str,
+        history: list[dict[str, str]],
     ) -> AsyncIterator[dict]:
-        from langchain_core.messages import SystemMessage
-
         async for chunk in llm.astream(
-            [SystemMessage(content=system_prompt), *history],
+            [{"role": "system", "content": system_prompt}, *history],
             {**config, "run_name": AiRunName.chat_plain},
         ):
-            text = _extract_text(chunk.content)
+            text = chunk.text
             if text:
                 yield {"type": "token", "text": text}
 
@@ -330,10 +284,8 @@ class ChatAgent:
     ) -> tuple[str, list[ToolCallSchema]]:
         """Reply to the chat's current history. With a bearer this runs the MCP loop;
         without one (or on any MCP failure) it falls back to plain completion."""
-        from langchain_core.messages import SystemMessage
-
         llm = build_chat_model(chat.chat_model)
-        history = _to_lc_history(chat.messages)
+        history = [{"role": m["role"], "content": m["content"]} for m in chat.messages]
         metadata = self._run_metadata(
             chat, session_id=session_id, streamed=False, history_messages=len(history)
         )
@@ -347,17 +299,17 @@ class ChatAgent:
                 config = ai_run_config(metadata.model_copy(update={"agent_failed": True}))
 
         response = await llm.ainvoke(
-            [SystemMessage(content=system_prompt), *history],
+            [{"role": "system", "content": system_prompt}, *history],
             {**config, "run_name": AiRunName.chat_plain},
         )
-        return _extract_text(response.content), []
+        return response.text, []
 
     async def _run_agent(
         self,
         llm: "BaseChatModel",
         config: "RunnableConfig",
         system_prompt: str,
-        history: list,
+        history: list[dict[str, str]],
         access_token: str,
     ) -> tuple[str, list[ToolCallSchema]]:
         """Run the MCP tool loop over the (cached) tools for this bearer, which the
@@ -367,16 +319,18 @@ class ChatAgent:
 
         tools = await load_mcp_tools(access_token)
         agent = create_agent(llm, tools, system_prompt=system_prompt)
-        result = await agent.ainvoke({"messages": history}, {**config, "run_name": AiRunName.chat})
+        result = await agent.ainvoke(
+            {"messages": [*history]}, {**config, "run_name": AiRunName.chat}
+        )
 
         replies = [
             m for m in result.get("messages", [])[len(history) :] if isinstance(m, AIMessage)
         ]
         calls = [
-            ToolCallSchema(name=call["name"], args=_tool_args(call.get("args")))
+            ToolCallSchema(name=call["name"], args=call["args"])
             for message in replies
             for call in message.tool_calls
         ]
 
-        texts = (_extract_text(message.content).strip() for message in replies)
+        texts = (message.text.strip() for message in replies)
         return "\n\n".join(t for t in texts if t), calls

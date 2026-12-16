@@ -2,7 +2,6 @@
 `prompts/context/`, each contributing only when it has data.
 """
 
-import asyncio
 import logging
 from uuid import UUID
 
@@ -61,11 +60,8 @@ class ChatContextBuilder:
 
     async def system_prompt(self, user_id: UUID) -> str:
         base = load_prompt(Prompt.chat_system)
-        # Blocks load concurrently; each returns "" when it has nothing to add.
-        blocks = await asyncio.gather(
-            self._user_profile(user_id),
-        )
-        return "\n\n".join([base, *(b for b in blocks if b)])
+        profile = await self._user_profile(user_id)
+        return f"{base}\n\n{profile}" if profile else base
 
     async def _user_profile(self, user_id: UUID) -> str:
         profile = await get_user_profile(self.db, user_id)
