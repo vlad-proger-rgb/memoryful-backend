@@ -1,8 +1,10 @@
 import pytest
 import respx
-from fastmcp import Context
+from fastmcp import Client, Context
+from fastmcp.exceptions import ToolError
 from httpx import Response
 
+from ..main import mcp
 from ..tools.months import get_month_by_year_and_month_number, get_months_by_year
 from .conftest import api_url
 
@@ -61,7 +63,9 @@ async def test_get_month_by_year_and_month_number(ctx: Context) -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_month_by_year_and_month_number_rejects_invalid_month(ctx: Context) -> None:
-    # Rejected by validate_month_number before any request is made.
-    with pytest.raises(ValueError, match="month_number must be between 1 and 12"):
-        await get_month_by_year_and_month_number(ctx, 2025, 13)
+async def test_get_month_by_year_and_month_number_rejects_invalid_month() -> None:
+    async with Client(mcp) as client:
+        with pytest.raises(ToolError, match="less than or equal to 12"):
+            await client.call_tool(
+                "get_month_by_year_and_month_number", {"year": 2025, "month_number": 13}
+            )

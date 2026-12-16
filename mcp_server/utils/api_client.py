@@ -1,5 +1,6 @@
 import logging
 import os
+from collections.abc import Mapping
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 
@@ -102,10 +103,11 @@ class APIClient:
             )
         return msg.data
 
-    async def get(self, endpoint: str) -> Any:
-        """Make a GET request to the API"""
+    async def get(self, endpoint: str, params: Mapping[str, str | int | None] | None = None) -> Any:
+        """Make a GET request to the API, leaving out any param that is None"""
+        query = {key: value for key, value in (params or {}).items() if value is not None}
         try:
-            return await self._make_request("GET", endpoint)
+            return await self._make_request("GET", endpoint, params=query)
         except httpx.HTTPStatusError as e:
             url = f"{self.base_url.rstrip('/')}/{endpoint.lstrip('/')}"
             logger.exception(
