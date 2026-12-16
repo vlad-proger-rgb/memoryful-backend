@@ -6,7 +6,7 @@ logger = logging.getLogger(__name__)
 
 _MODULES = (
     "langchain.agents",
-    "langchain_mcp_adapters.client",
+    "langchain.mcp",
     "langchain_google_genai",
     "app.ai.integrations.anthropic",
     "app.ai.integrations.openai",

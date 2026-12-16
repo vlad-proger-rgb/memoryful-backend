@@ -159,8 +159,8 @@ mcp_server/
 ### Adding New Tools
 
 1. Create a new file in `tools/` or add to existing files
-2. Define async functions with `ctx: Context` parameter
-3. Use `APIClient(ctx)` to make API calls
+2. Define async functions
+3. Use `APIClient()` to make API calls
 4. Register the tool in `main.py` with `mcp.tool()(your_function)`
 
 ### Running Tests

@@ -1,20 +1,18 @@
 from typing import cast
 
-from fastmcp import Context
-
 from ..schemas import MonthNumber, NonNegative
 from ..utils.api_client import APIClient
 
 
-async def get_months_by_year(ctx: Context, year: NonNegative) -> list[dict[str, object]]:
+async def get_months_by_year(year: NonNegative) -> list[dict[str, object]]:
     """Get all months for a specific year"""
-    client = APIClient(ctx)
+    client = APIClient()
     return cast(list[dict[str, object]], await client.get(f"/months/{year}"))
 
 
 async def get_month_by_year_and_month_number(
-    ctx: Context, year: NonNegative, month_number: MonthNumber
+    year: NonNegative, month_number: MonthNumber
 ) -> dict[str, object]:
     """Get a specific month by ID"""
-    client = APIClient(ctx)
+    client = APIClient()
     return cast(dict[str, object], await client.get(f"/months/{year}/{month_number}"))

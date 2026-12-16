@@ -1,24 +1,21 @@
 from typing import cast
 
-from fastmcp import Context
-
 from ..schemas import NonNegative
 from ..utils.api_client import APIClient
 
 
 async def get_week_digests(
-    ctx: Context,
     limit: NonNegative = 12,
     offset: NonNegative = 0,
 ) -> list[dict[str, object]]:
     """Get the user's weekly digests, newest first. Each one is a single AI pass over a
     finished week: its entries plus the observations and suggestions those days produced."""
-    client = APIClient(ctx)
+    client = APIClient()
     params = {"limit": limit, "offset": offset}
     return cast(list[dict[str, object]], await client.get("/week-digests/", params))
 
 
-async def get_week_digest(ctx: Context, week_start: str) -> dict[str, object]:
+async def get_week_digest(week_start: str) -> dict[str, object]:
     """Get one weekly digest by the Monday it starts on, as an ISO date (YYYY-MM-DD)."""
-    client = APIClient(ctx)
+    client = APIClient()
     return cast(dict[str, object], await client.get(f"/week-digests/{week_start}"))

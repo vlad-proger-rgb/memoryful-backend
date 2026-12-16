@@ -1,31 +1,13 @@
 import os
 from collections.abc import Generator
-from typing import cast
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
-from fastmcp import Context
 
 # Set env before any mcp_server imports
 os.environ.setdefault("MEMORYFUL_API_BASE_URL", "http://testserver")
 
 _TEST_TOKEN = "test-access-token"
-
-
-class MockContext:
-    """Lightweight stub for fastmcp.Context used in tool tests."""
-
-    def __init__(self) -> None:
-        self.info = AsyncMock()
-        self.error = AsyncMock()
-        self.warning = AsyncMock()
-        self.debug = AsyncMock()
-        self.report_progress = AsyncMock()
-
-
-@pytest.fixture
-def ctx() -> Context:
-    return cast(Context, MockContext())
 
 
 @pytest.fixture(autouse=True)

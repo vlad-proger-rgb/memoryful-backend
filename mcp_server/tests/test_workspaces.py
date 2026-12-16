@@ -1,6 +1,5 @@
 import pytest
 import respx
-from fastmcp import Context
 from httpx import Response
 
 from ..tools.workspaces import get_my_workspace
@@ -11,7 +10,7 @@ _FAKE_USER_ID = "00000000-0000-0000-0000-000000000001"
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_my_workspace(ctx: Context) -> None:
+async def test_get_my_workspace() -> None:
     mock_data = {
         "userId": _FAKE_USER_ID,
         "dashboardBackground": "img1.jpg",
@@ -23,7 +22,7 @@ async def test_get_my_workspace(ctx: Context) -> None:
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": mock_data})
     )
 
-    result = await get_my_workspace(ctx)
+    result = await get_my_workspace()
 
     assert isinstance(result, dict)
     assert result["dashboardBackground"] == "img1.jpg"

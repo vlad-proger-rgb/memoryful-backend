@@ -1,6 +1,6 @@
 import pytest
 import respx
-from fastmcp import Client, Context
+from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from httpx import Response
 
@@ -13,7 +13,7 @@ _FAKE_USER_ID = "00000000-0000-0000-0000-000000000001"
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_months_by_year(ctx: Context) -> None:
+async def test_get_months_by_year() -> None:
     mock_data = [
         {"userId": _FAKE_USER_ID, "year": 2025, "month": 1, "description": "January"},
         {"userId": _FAKE_USER_ID, "year": 2025, "month": 2, "description": "February"},
@@ -22,7 +22,7 @@ async def test_get_months_by_year(ctx: Context) -> None:
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": mock_data})
     )
 
-    result = await get_months_by_year(ctx, 2025)
+    result = await get_months_by_year(2025)
 
     assert len(result) == 2
     assert all(isinstance(m, dict) for m in result)
@@ -31,19 +31,19 @@ async def test_get_months_by_year(ctx: Context) -> None:
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_months_by_year_empty(ctx: Context) -> None:
+async def test_get_months_by_year_empty() -> None:
     respx.get(api_url("/months/2020")).mock(
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": []})
     )
 
-    result = await get_months_by_year(ctx, 2020)
+    result = await get_months_by_year(2020)
 
     assert result == []
 
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_month_by_year_and_month_number(ctx: Context) -> None:
+async def test_get_month_by_year_and_month_number() -> None:
     mock_data = {
         "userId": _FAKE_USER_ID,
         "year": 2025,
@@ -55,7 +55,7 @@ async def test_get_month_by_year_and_month_number(ctx: Context) -> None:
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": mock_data})
     )
 
-    result = await get_month_by_year_and_month_number(ctx, 2025, 3)
+    result = await get_month_by_year_and_month_number(2025, 3)
 
     assert isinstance(result, dict)
     assert result["month"] == 3

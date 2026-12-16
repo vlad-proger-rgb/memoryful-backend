@@ -1,6 +1,5 @@
 import pytest
 import respx
-from fastmcp import Context
 from httpx import HTTPStatusError, Response
 
 from ..tools.days import get_day_by_timestamp, get_days, get_random_day
@@ -33,13 +32,13 @@ def _day_detail(ts: int = 1700000000, **overrides: object) -> dict:
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_days_default_params(ctx: Context) -> None:
+async def test_get_days_default_params() -> None:
     mock_data = [_day_list_item(description="A day")]
     respx.get(api_url("/days/")).mock(
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": mock_data})
     )
 
-    result = await get_days(ctx)
+    result = await get_days()
 
     assert len(result) == 1
     assert isinstance(result[0], dict)
@@ -53,13 +52,13 @@ async def test_get_days_default_params(ctx: Context) -> None:
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_days_with_pagination(ctx: Context) -> None:
+async def test_get_days_with_pagination() -> None:
     mock_data = [_day_detail()]
     respx.get(api_url("/days/")).mock(
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": mock_data})
     )
 
-    result = await get_days(ctx, limit=5, offset=10, view="detail")
+    result = await get_days(limit=5, offset=10, view="detail")
 
     assert isinstance(result[0], dict)
     request = respx.calls.last.request
@@ -70,12 +69,12 @@ async def test_get_days_with_pagination(ctx: Context) -> None:
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_days_with_sort_and_tags(ctx: Context) -> None:
+async def test_get_days_with_sort_and_tags() -> None:
     respx.get(api_url("/days/")).mock(
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": []})
     )
 
-    await get_days(ctx, sort_field="timestamp", sort_order="desc", tag_names="travel,food")
+    await get_days(sort_field="timestamp", sort_order="desc", tag_names="travel,food")
 
     request = respx.calls.last.request
     url_str = str(request.url)
@@ -86,13 +85,13 @@ async def test_get_days_with_sort_and_tags(ctx: Context) -> None:
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_day_by_timestamp(ctx: Context) -> None:
+async def test_get_day_by_timestamp() -> None:
     mock_data = _day_detail(steps=5000)
     respx.get(api_url("/days/1700000000")).mock(
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": mock_data})
     )
 
-    result = await get_day_by_timestamp(ctx, 1700000000)
+    result = await get_day_by_timestamp(1700000000)
 
     assert isinstance(result, dict)
     assert result["steps"] == 5000
@@ -100,24 +99,24 @@ async def test_get_day_by_timestamp(ctx: Context) -> None:
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_day_by_timestamp_not_found(ctx: Context) -> None:
+async def test_get_day_by_timestamp_not_found() -> None:
     respx.get(api_url("/days/9999999999")).mock(
         return_value=Response(404, json={"code": 404, "msg": "Not found", "data": None})
     )
 
     with pytest.raises(HTTPStatusError):
-        await get_day_by_timestamp(ctx, 9999999999)
+        await get_day_by_timestamp(9999999999)
 
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_random_day(ctx: Context) -> None:
+async def test_get_random_day() -> None:
     mock_data = _day_detail(description="Random day")
     respx.get(api_url("/days/random")).mock(
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": mock_data})
     )
 
-    result = await get_random_day(ctx)
+    result = await get_random_day()
 
     assert isinstance(result, dict)
     assert result["description"] == "Random day"
@@ -125,13 +124,13 @@ async def test_get_random_day(ctx: Context) -> None:
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_random_day_with_range(ctx: Context) -> None:
+async def test_get_random_day_with_range() -> None:
     mock_data = _day_detail()
     respx.get(api_url("/days/random")).mock(
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": mock_data})
     )
 
-    result = await get_random_day(ctx, timestampStart=1690000000, timestampEnd=1700000000)
+    result = await get_random_day(timestampStart=1690000000, timestampEnd=1700000000)
 
     assert isinstance(result, dict)
     request = respx.calls.last.request

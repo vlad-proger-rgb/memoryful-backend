@@ -5,7 +5,6 @@ from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 
 import httpx
-from fastmcp import Context
 from fastmcp.server.dependencies import get_http_headers
 
 from ..schemas import Msg
@@ -33,8 +32,7 @@ class APIClient:
     so individual tool functions don't need an access_token parameter.
     """
 
-    def __init__(self, ctx: Context):
-        self.ctx = ctx
+    def __init__(self) -> None:
         self.base_url = MEMORYFUL_API_BASE_URL
 
         if not self.base_url:
@@ -81,7 +79,6 @@ class APIClient:
             raise ValueError("endpoint cannot be empty after normalization")
 
         url = f"{self.base_url.rstrip('/')}/{endpoint}"
-        await self.ctx.info(f"{method=} {endpoint=}")
         logger.info("%s %s", method, url)
 
         response = await _shared_http_client().request(method, url, headers=self.headers, **kwargs)
@@ -113,10 +110,8 @@ class APIClient:
             logger.exception(
                 "HTTP error on GET %s: %s - %s", url, e.response.status_code, e.response.text
             )
-            await self.ctx.error(f"HTTP error {e.response.status_code} on {url}: {e.response.text}")
             raise
-        except Exception as e:
+        except Exception:
             url = f"{self.base_url.rstrip('/')}/{endpoint.lstrip('/')}"
             logger.exception("Request failed on GET %s", url)
-            await self.ctx.error(f"Request failed on {url}: {e!s}")
             raise

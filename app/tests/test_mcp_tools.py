@@ -1,65 +1,56 @@
 """MCP tool schemas are shared across users; the bearer on each tool call never is."""
 
 import asyncio
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-from langchain_mcp_adapters import tools as adapter_tools
-from mcp.types import CallToolResult, TextContent, Tool
+import pytest_asyncio
+from fastmcp import FastMCP
+from fastmcp.server.dependencies import get_http_headers
+from fastmcp.server.middleware import Middleware
+from fastmcp.utilities.tests import run_server_async
 
 from app.ai import mcp
 
 
-class _FakeSession:
-    async def initialize(self) -> None:
-        return None
+class _ListingCounter(Middleware):
+    def __init__(self) -> None:
+        self.listings = 0
 
-    async def call_tool(self, name: str, arguments: dict[str, Any], **_: Any) -> CallToolResult:
-        return CallToolResult(content=[TextContent(type="text", text="ok")], isError=False)
+    async def on_list_tools(self, context: Any, call_next: Any) -> Any:
+        self.listings += 1
+        return await call_next(context)
 
 
-@pytest.fixture
-def fetches(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
-    calls: list[str] = []
+@pytest_asyncio.fixture
+async def counter(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[_ListingCounter]:
+    counter = _ListingCounter()
+    server = FastMCP("test", middleware=[counter])
 
-    async def fake_fetch(access_token: str) -> list[Tool]:
-        calls.append(access_token)
-        await asyncio.sleep(0)
-        return [Tool(name="get_tags", inputSchema={"type": "object", "properties": {}})]
+    @server.tool
+    def whoami() -> str:
+        return get_http_headers(include={"authorization"})["authorization"]
 
-    monkeypatch.setattr(mcp, "_fetch_tool_schemas", fake_fetch)
-    monkeypatch.setattr(mcp, "_tool_schemas", None)
-    yield calls
+    async with run_server_async(server) as url:
+        monkeypatch.setattr(mcp.settings, "mcp_server_url", url)
+        monkeypatch.setattr(mcp, "_tool_schemas", None)
+        yield counter
 
 
 @pytest.mark.asyncio
-async def test_schemas_are_fetched_once_for_concurrent_users(fetches: list[str]) -> None:
+async def test_schemas_are_fetched_once_for_concurrent_users(counter: _ListingCounter) -> None:
     await asyncio.gather(mcp.load_mcp_tools("token-a"), mcp.load_mcp_tools("token-b"))
     await mcp.load_mcp_tools("token-c")
 
-    assert len(fetches) == 1
+    assert counter.listings == 1
 
 
 @pytest.mark.asyncio
-async def test_each_user_tool_calls_with_its_own_bearer(
-    fetches: list[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    sent: list[str] = []
+async def test_each_user_tool_calls_with_its_own_bearer(counter: _ListingCounter) -> None:
+    [tool_a] = await mcp.load_mcp_tools("token-a")
+    [tool_b] = await mcp.load_mcp_tools("token-b")
 
-    @asynccontextmanager
-    async def fake_create_session(
-        connection: dict[str, Any], **_: Any
-    ) -> AsyncIterator[_FakeSession]:
-        sent.append(connection["headers"]["Authorization"])
-        yield _FakeSession()
+    replies = await asyncio.gather(*(tool.ainvoke({}) for tool in (tool_b, tool_a) * 5))
 
-    monkeypatch.setattr(adapter_tools, "create_session", fake_create_session)
-
-    tools_a = await mcp.load_mcp_tools("token-a")
-    tools_b = await mcp.load_mcp_tools("token-b")
-    await tools_b[0].ainvoke({})
-    await tools_a[0].ainvoke({})
-
-    assert sent == ["Bearer token-b", "Bearer token-a"]
+    assert [reply[0]["text"] for reply in replies] == ["Bearer token-b", "Bearer token-a"] * 5

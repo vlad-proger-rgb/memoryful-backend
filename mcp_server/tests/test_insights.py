@@ -1,6 +1,5 @@
 import pytest
 import respx
-from fastmcp import Context
 from httpx import Response
 
 from ..tools.insights import get_insights
@@ -28,13 +27,13 @@ def _insight(ts: int = 1700000000, **overrides: object) -> dict:
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_insights_default(ctx: Context) -> None:
+async def test_get_insights_default() -> None:
     mock_data = [_insight()]
     respx.get(api_url("/insights/")).mock(
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": mock_data})
     )
 
-    result = await get_insights(ctx)
+    result = await get_insights()
 
     assert len(result) == 1
     assert isinstance(result[0], dict)
@@ -46,12 +45,12 @@ async def test_get_insights_default(ctx: Context) -> None:
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_insights_with_pagination(ctx: Context) -> None:
+async def test_get_insights_with_pagination() -> None:
     respx.get(api_url("/insights/")).mock(
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": []})
     )
 
-    await get_insights(ctx, limit=5, offset=20)
+    await get_insights(limit=5, offset=20)
 
     request = respx.calls.last.request
     assert "limit=5" in str(request.url)
@@ -60,13 +59,13 @@ async def test_get_insights_with_pagination(ctx: Context) -> None:
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_insights_by_timestamp(ctx: Context) -> None:
+async def test_get_insights_by_timestamp() -> None:
     mock_data = [_insight(ts=1700000000)]
     respx.get(api_url("/insights/")).mock(
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": mock_data})
     )
 
-    result = await get_insights(ctx, timestamp=1700000000)
+    result = await get_insights(timestamp=1700000000)
 
     assert len(result) == 1
     assert result[0]["timestamp"] == 1700000000
@@ -76,11 +75,11 @@ async def test_get_insights_by_timestamp(ctx: Context) -> None:
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_get_insights_empty(ctx: Context) -> None:
+async def test_get_insights_empty() -> None:
     respx.get(api_url("/insights/")).mock(
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": []})
     )
 
-    result = await get_insights(ctx)
+    result = await get_insights()
 
     assert result == []
