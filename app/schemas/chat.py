@@ -1,9 +1,11 @@
 import datetime as dt
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi_camelcase import CamelModel
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field, computed_field
+
+from app.enums import ChatRole
 
 
 class ToolCallSchema(CamelModel):
@@ -13,13 +15,34 @@ class ToolCallSchema(CamelModel):
     args: dict = {}  # noqa: RUF012  # Pydantic copies mutable defaults per instance
 
 
+class TextPart(CamelModel):
+    type: Literal["text"] = "text"
+    text: str
+
+
+class ToolPart(ToolCallSchema):
+    type: Literal["tool"] = "tool"
+    id: str | None = None
+
+
+MessagePart = Annotated[TextPart | ToolPart, Field(discriminator="type")]
+
+
 class MessageSchema(CamelModel):
-    role: Literal["system", "user", "assistant"]
-    content: str
-    # Both optional: messages stored before these existed simply don't have them
-    # (the column is JSON, so there's nothing to migrate).
-    tools: list[ToolCallSchema] = []  # noqa: RUF012
-    created_at: dt.datetime | None = None
+    model_config = ConfigDict(from_attributes=True)
+    role: ChatRole
+    parts: list[MessagePart]
+    created_at: dt.datetime
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def content(self) -> str:
+        return "\n\n".join(part.text for part in self.parts if isinstance(part, TextPart))
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def tools(self) -> list[ToolCallSchema]:
+        return [part for part in self.parts if isinstance(part, ToolPart)]
 
 
 class ChatUpdate(CamelModel):

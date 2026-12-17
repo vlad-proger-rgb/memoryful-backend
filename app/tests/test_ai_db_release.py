@@ -57,7 +57,7 @@ async def test_completion_calls_the_model_without_a_connection(
 
     assert llm.holds_connection == [False]
     assert message.content == "A reply"
-    assert [m["role"] for m in chat.messages] == ["user", "assistant"]
+    assert [m.role for m in chat.messages] == ["user", "assistant"]
 
 
 async def test_streamed_completion_calls_the_model_without_a_connection(

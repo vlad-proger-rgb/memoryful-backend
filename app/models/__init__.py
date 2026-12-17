@@ -1,6 +1,7 @@
 from .ai_model_preference import AiModelPreference
 from .ai_usage_event import AiUsageEvent
 from .chat import Chat
+from .chat_message import ChatMessage
 from .chat_model import ChatModel
 from .city import City
 from .country import Country
@@ -21,6 +22,7 @@ __all__ = [
     "AiModelPreference",
     "AiUsageEvent",
     "Chat",
+    "ChatMessage",
     "ChatModel",
     "City",
     "Country",

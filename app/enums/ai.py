@@ -9,6 +9,11 @@ class AnalysisPurpose(StrEnum):
     week = "week"
 
 
+class ChatRole(StrEnum):
+    user = "user"
+    assistant = "assistant"
+
+
 class AiUsagePurpose(StrEnum):
     chat = "chat"
     day = "day"

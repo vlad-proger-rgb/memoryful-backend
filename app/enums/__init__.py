@@ -1,4 +1,4 @@
-from .ai import AiRunName, AiRunTrigger, AiUsagePurpose, AnalysisPurpose, Prompt
+from .ai import AiRunName, AiRunTrigger, AiUsagePurpose, AnalysisPurpose, ChatRole, Prompt
 from .auth import TokenType
 from .cache import CacheNamespace
 from .emails import EmailTemplate
@@ -18,6 +18,7 @@ __all__ = [
     "AiUsagePurpose",
     "AnalysisPurpose",
     "CacheNamespace",
+    "ChatRole",
     "DaySortField",
     "EmailTemplate",
     "Gateway",

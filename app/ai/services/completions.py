@@ -14,13 +14,13 @@ from app.ai.schemas import AiRunMetadata
 from app.ai.services.chats import ChatStore
 from app.ai.tracing import ai_run_config, usage_recorder
 from app.ai.utils import build_chat_model, get_default_chat_model
-from app.enums import AiRunName, AiRunTrigger, AiUsagePurpose
-from app.models import Chat
-from app.schemas import MessageSchema, ToolCallSchema
+from app.enums import AiRunName, AiRunTrigger, AiUsagePurpose, ChatRole
+from app.models import Chat, ChatMessage
+from app.schemas import MessagePart, MessageSchema, TextPart, ToolPart
 
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseChatModel
-    from langchain_core.messages import AIMessageChunk
+    from langchain_core.messages import AIMessage, AIMessageChunk
     from langchain_core.runnables import RunnableConfig
 
 logger = logging.getLogger(__name__)
@@ -35,10 +35,39 @@ def _derive_title(content: str) -> str:
     return stripped[:TITLE_MAX_LEN].rstrip() + "..."
 
 
-def _dump(message: MessageSchema) -> dict:
-    """JSON-mode dump for the `chats.messages` JSON column: `created_at` has to go
-    in as an ISO string, not a datetime."""
-    return message.model_dump(mode="json")
+def _add_message(
+    chat: Chat, role: ChatRole, parts: list[MessagePart], model_id: UUID | None = None
+) -> MessageSchema:
+    """Queue a message on the chat; `persist` saves it."""
+    message = MessageSchema(role=role, parts=parts, created_at=dt.datetime.now(dt.UTC))
+    chat.messages.append(
+        ChatMessage(
+            role=role,
+            parts=[part.model_dump(mode="json") for part in parts],
+            created_at=message.created_at,
+            model_id=model_id,
+        )
+    )
+    return message
+
+
+def _history(chat: Chat) -> list[dict[str, str]]:
+    messages = (MessageSchema.model_validate(message) for message in chat.messages)
+    return [{"role": message.role, "content": message.content} for message in messages]
+
+
+def _tool_parts(message: "AIMessage") -> list[ToolPart]:
+    return [
+        ToolPart(id=call["id"], name=call["name"], args=call["args"]) for call in message.tool_calls
+    ]
+
+
+def _trimmed(parts: list[MessagePart]) -> list[MessagePart]:
+    """Models pad their text with blank lines, and some send nothing but that before a tool."""
+    for part in parts:
+        if isinstance(part, TextPart):
+            part.text = part.text.strip()
+    return [part for part in parts if isinstance(part, ToolPart) or part.text]
 
 
 class ChatAgent:
@@ -82,22 +111,12 @@ class ChatAgent:
         system_prompt = await self.context.system_prompt(user_id)
         await self.db.commit()
 
-        user_message = MessageSchema(
-            role="user", content=content, created_at=dt.datetime.now(dt.UTC)
-        )
-        chat.messages = [*chat.messages, _dump(user_message)]
-
-        reply_text, tools = await self._generate_reply(
-            chat, system_prompt, access_token, session_id
-        )
-        assistant_message = MessageSchema(
-            role="assistant", content=reply_text, tools=tools, created_at=dt.datetime.now(dt.UTC)
-        )
-
-        chat.messages = [*chat.messages, _dump(assistant_message)]
+        _add_message(chat, ChatRole.user, [TextPart(text=content)])
+        parts = await self._generate_reply(chat, system_prompt, access_token, session_id)
+        reply = _add_message(chat, ChatRole.assistant, _trimmed(parts), chat.chat_model.id)
         chat = await self.store.persist(chat, user_id, invalidate_list=is_new_chat)
 
-        return chat, assistant_message
+        return chat, reply
 
     async def stream_completion(
         self,
@@ -119,53 +138,35 @@ class ChatAgent:
         system_prompt = await self.context.system_prompt(user_id)
         await self.db.commit()
 
-        user_created_at = dt.datetime.now(dt.UTC)
-        user_message = MessageSchema(role="user", content=content, created_at=user_created_at)
-        chat.messages = [*chat.messages, _dump(user_message)]
+        question = _add_message(chat, ChatRole.user, [TextPart(text=content)])
 
         yield {
             "type": "start",
             "chatId": str(chat.id),
             "title": chat.title,
-            "createdAt": user_created_at.isoformat(),
+            "createdAt": question.created_at.isoformat(),
         }
 
-        # Text is collected per model turn: a turn that ends in a tool call is a
-        # preamble ("let me check..."), so segments are joined with a blank line to
-        # read the same on reload as it did while streaming.
-        segments: list[str] = []
-        current: list[str] = []
-        tools: list[ToolCallSchema] = []
+        parts: list[MessagePart] = []
         async for event in self._stream_reply(chat, system_prompt, access_token, session_id):
             if event["type"] == "token":
-                current.append(event["text"])
+                if parts and isinstance(parts[-1], TextPart):
+                    parts[-1].text += event["text"]
+                else:
+                    parts.append(TextPart(text=event["text"]))
             elif event["type"] == "toolCall":
-                tools.append(ToolCallSchema(name=event["name"], args=event.get("args") or {}))
-                if current:
-                    segments.append("".join(current))
-                    current = []
+                parts.append(ToolPart(id=event["id"], name=event["name"], args=event["args"]))
             yield event
 
-        if current:
-            segments.append("".join(current))
-        reply_text = "\n\n".join(s.strip() for s in segments if s.strip())
-
-        assistant_created_at = dt.datetime.now(dt.UTC)
-        assistant_message = MessageSchema(
-            role="assistant",
-            content=reply_text,
-            tools=tools,
-            created_at=assistant_created_at,
-        )
-        chat.messages = [*chat.messages, _dump(assistant_message)]
+        reply = _add_message(chat, ChatRole.assistant, _trimmed(parts), chat.chat_model.id)
         chat = await self.store.persist(chat, user_id, invalidate_list=is_new_chat)
 
         yield {
             "type": "done",
             "chatId": str(chat.id),
             "title": chat.title,
-            "content": reply_text,
-            "createdAt": assistant_created_at.isoformat(),
+            "content": reply.content,
+            "createdAt": reply.created_at.isoformat(),
         }
 
     def _run_metadata(
@@ -193,7 +194,7 @@ class ChatAgent:
         emitting anything we fall back to a plain stream; if it fails mid-stream we
         surface an error instead, so the user never sees duplicated text."""
         llm = build_chat_model(chat.chat_model)
-        history = [{"role": m["role"], "content": m["content"]} for m in chat.messages]
+        history = _history(chat)
         metadata = self._run_metadata(
             chat, session_id=session_id, streamed=True, history_messages=len(history)
         )
@@ -251,14 +252,20 @@ class ChatAgent:
                 text = chunk.text if chunk is not None else ""
                 if text:
                     yield {"type": "token", "text": text}
-            elif kind == "on_tool_start":
-                yield {
-                    "type": "toolCall",
-                    "name": event.get("name", ""),
-                    "args": event["data"].get("input") or {},
-                }
+            elif kind == "on_chat_model_end":
+                for part in _tool_parts(event["data"]["output"]):
+                    yield {
+                        "type": "toolCall",
+                        "id": part.id,
+                        "name": part.name,
+                        "args": part.args,
+                    }
             elif kind == "on_tool_end":
-                yield {"type": "toolResult", "name": event.get("name", "")}
+                yield {
+                    "type": "toolResult",
+                    "id": event["data"]["output"].tool_call_id,
+                    "name": event["name"],
+                }
 
     async def _stream_plain(
         self,
@@ -281,11 +288,11 @@ class ChatAgent:
         system_prompt: str,
         access_token: str | None,
         session_id: UUID | None,
-    ) -> tuple[str, list[ToolCallSchema]]:
+    ) -> list[MessagePart]:
         """Reply to the chat's current history. With a bearer this runs the MCP loop;
         without one (or on any MCP failure) it falls back to plain completion."""
         llm = build_chat_model(chat.chat_model)
-        history = [{"role": m["role"], "content": m["content"]} for m in chat.messages]
+        history = _history(chat)
         metadata = self._run_metadata(
             chat, session_id=session_id, streamed=False, history_messages=len(history)
         )
@@ -302,7 +309,7 @@ class ChatAgent:
             [{"role": "system", "content": system_prompt}, *history],
             {**config, "run_name": AiRunName.chat_plain},
         )
-        return response.text, []
+        return [TextPart(text=response.text)]
 
     async def _run_agent(
         self,
@@ -311,7 +318,7 @@ class ChatAgent:
         system_prompt: str,
         history: list[dict[str, str]],
         access_token: str,
-    ) -> tuple[str, list[ToolCallSchema]]:
+    ) -> list[MessagePart]:
         """Run the MCP tool loop over the (cached) tools for this bearer, which the
         MCP server executes as that user (per-user isolation)."""
         from langchain.agents import create_agent
@@ -323,14 +330,8 @@ class ChatAgent:
             {"messages": [*history]}, {**config, "run_name": AiRunName.chat}
         )
 
-        replies = [
-            m for m in result.get("messages", [])[len(history) :] if isinstance(m, AIMessage)
-        ]
-        calls = [
-            ToolCallSchema(name=call["name"], args=call["args"])
-            for message in replies
-            for call in message.tool_calls
-        ]
-
-        texts = (message.text.strip() for message in replies)
-        return "\n\n".join(t for t in texts if t), calls
+        parts: list[MessagePart] = []
+        for message in result["messages"][len(history) :]:
+            if isinstance(message, AIMessage):
+                parts += [TextPart(text=message.text), *_tool_parts(message)]
+        return parts

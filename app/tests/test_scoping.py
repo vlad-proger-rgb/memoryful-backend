@@ -6,14 +6,25 @@ Rows are seeded through the ORM rather than the API so a broken create endpoint
 cannot mask a broken scoping check.
 """
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import City, Day, Month, Tag, TrackableItem, TrackableType, User
+from app.enums import ChatRole
+from app.models import (
+    Chat,
+    ChatMessage,
+    City,
+    Day,
+    Month,
+    Tag,
+    TrackableItem,
+    TrackableType,
+    User,
+)
 
 from .conftest import MakeUser
 
@@ -199,3 +210,30 @@ async def test_seeded_users_do_not_collide(db: AsyncSession, make_user: MakeUser
     second, _ = await make_user()
     assert first.id != second.id
     assert await db.scalar(select(User).where(User.id == first.id)) is not None
+
+
+async def test_chat_messages_are_scoped(
+    client: AsyncClient, db: AsyncSession, make_user: MakeUser, chat_model_id: UUID
+) -> None:
+    owner, owner_headers = await make_user()
+    intruder, intruder_headers = await make_user()
+
+    chat = Chat(user_id=owner.id, model_id=chat_model_id, title="Owner chat")
+    chat.messages = [ChatMessage(role=ChatRole.user, parts=[{"type": "text", "text": "mine"}])]
+    db.add(chat)
+    await db.flush()
+    db.add(
+        ChatMessage(
+            chat_id=chat.id,
+            user_id=intruder.id,
+            role=ChatRole.user,
+            parts=[{"type": "text", "text": "not mine"}],
+        )
+    )
+    await db.flush()
+
+    denied = await client.get(f"/ai/chats/{chat.id}", headers=intruder_headers)
+    assert denied.status_code == 404
+
+    read = await client.get(f"/ai/chats/{chat.id}", headers=owner_headers)
+    assert [message["content"] for message in read.json()["data"]["messages"]] == ["mine"]

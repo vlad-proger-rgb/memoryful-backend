@@ -8,8 +8,10 @@ from .chat import (
     ChatUpdate,
     CompletionCreate,
     CompletionResponse,
+    MessagePart,
     MessageSchema,
-    ToolCallSchema,
+    TextPart,
+    ToolPart,
 )
 from .chat_model import ChatModelInDB, ChatModelRef
 from .city import CityDetail, CityInDB
@@ -70,6 +72,7 @@ __all__ = [
     "GoogleCredential",
     "GoogleNonce",
     "InsightInDB",
+    "MessagePart",
     "MessageSchema",
     "MonthBase",
     "MonthInDB",
@@ -85,8 +88,9 @@ __all__ = [
     "Session",
     "TagBase",
     "TagInDB",
+    "TextPart",
     "Token",
-    "ToolCallSchema",
+    "ToolPart",
     "TrackableBase",
     "TrackableCreate",
     "TrackableInDB",

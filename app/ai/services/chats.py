@@ -41,12 +41,12 @@ class ChatStore:
         await redis.delete(_chat_list_key(user_id))
 
     async def load(self, chat_id: UUID, user_id: UUID) -> Chat:
-        """Load the ORM `Chat` (with `chat_model`) or 404 — for mutations/agent
-        that need the live object, not the cached `ChatDetail`."""
+        """For changes and replies, which need the live object; `get` may return a cached copy."""
         stmt = (
             select(Chat)
-            .options(selectinload(Chat.chat_model))
+            .options(selectinload(Chat.chat_model), selectinload(Chat.messages))
             .where(Chat.id == chat_id, Chat.user_id == user_id, Chat.is_deleted == False)
+            .execution_options(populate_existing=True)
         )  # fmt: skip
         chat = await self.db.scalar(stmt)
         if not chat:
