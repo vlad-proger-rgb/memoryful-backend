@@ -56,7 +56,7 @@ async def test_completion_calls_the_model_without_a_connection(
     )
 
     assert llm.holds_connection == [False]
-    assert message.content == "A reply"
+    assert [part.model_dump() for part in message.parts] == [{"type": "text", "text": "A reply"}]
     assert [m.role for m in chat.messages] == ["user", "assistant"]
 
 
@@ -74,7 +74,7 @@ async def test_streamed_completion_calls_the_model_without_a_connection(
 
     assert llm.holds_connection == [False]
     assert events[-1]["type"] == "done"
-    assert events[-1]["content"] == "A reply"
+    assert events[-1]["parts"] == [{"type": "text", "text": "A reply"}]
 
 
 async def test_day_insights_call_the_model_without_a_connection(

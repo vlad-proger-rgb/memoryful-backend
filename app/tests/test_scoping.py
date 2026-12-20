@@ -236,4 +236,6 @@ async def test_chat_messages_are_scoped(
     assert denied.status_code == 404
 
     read = await client.get(f"/ai/chats/{chat.id}", headers=owner_headers)
-    assert [message["content"] for message in read.json()["data"]["messages"]] == ["mine"]
+    assert [message["parts"] for message in read.json()["data"]["messages"]] == [
+        [{"type": "text", "text": "mine"}]
+    ]

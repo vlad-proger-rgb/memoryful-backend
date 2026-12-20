@@ -3,16 +3,9 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi_camelcase import CamelModel
-from pydantic import ConfigDict, Field, computed_field
+from pydantic import ConfigDict, Field
 
 from app.enums import ChatRole, MessageStatus
-
-
-class ToolCallSchema(CamelModel):
-    """A tool the assistant ran while producing a message."""
-
-    name: str
-    args: dict = {}  # noqa: RUF012  # Pydantic copies mutable defaults per instance
 
 
 class TextPart(CamelModel):
@@ -20,9 +13,11 @@ class TextPart(CamelModel):
     text: str
 
 
-class ToolPart(ToolCallSchema):
+class ToolPart(CamelModel):
     type: Literal["tool"] = "tool"
     id: str | None = None
+    name: str
+    args: dict = {}  # noqa: RUF012  # Pydantic copies mutable defaults per instance
     failed: bool = False
 
 
@@ -36,20 +31,9 @@ class MessageSchema(CamelModel):
     status: MessageStatus = MessageStatus.complete
     created_at: dt.datetime
 
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def content(self) -> str:
-        return "\n\n".join(part.text for part in self.parts if isinstance(part, TextPart))
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def tools(self) -> list[ToolCallSchema]:
-        return [part for part in self.parts if isinstance(part, ToolPart)]
-
 
 class ChatUpdate(CamelModel):
     title: str | None = None
-    messages: list[MessageSchema] | None = None
 
 
 class ChatBase(CamelModel):

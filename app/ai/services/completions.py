@@ -60,7 +60,7 @@ def _add_message(
 def _history(chat: Chat) -> list[dict[str, str]]:
     history = []
     for message in (MessageSchema.model_validate(message) for message in chat.messages):
-        content = message.content
+        content = "\n\n".join(part.text for part in message.parts if isinstance(part, TextPart))
         if message.status == MessageStatus.failed:
             content += CHAT_STOPPED_EARLY_NOTE
         history.append({"role": message.role, "content": content})
@@ -196,7 +196,6 @@ class ChatAgent:
             "type": "done",
             "chatId": str(chat.id),
             "title": chat.title,
-            "content": reply.content,
             "parts": [part.model_dump(mode="json") for part in reply.parts],
             "status": reply.status,
             "createdAt": reply.created_at.isoformat(),
