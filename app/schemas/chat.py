@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi_camelcase import CamelModel
 from pydantic import ConfigDict, Field, computed_field
 
-from app.enums import ChatRole
+from app.enums import ChatRole, MessageStatus
 
 
 class ToolCallSchema(CamelModel):
@@ -33,6 +33,7 @@ class MessageSchema(CamelModel):
     model_config = ConfigDict(from_attributes=True)
     role: ChatRole
     parts: list[MessagePart]
+    status: MessageStatus = MessageStatus.complete
     created_at: dt.datetime
 
     @computed_field  # type: ignore[prop-decorator]

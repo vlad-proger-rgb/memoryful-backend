@@ -14,6 +14,11 @@ class ChatRole(StrEnum):
     assistant = "assistant"
 
 
+class MessageStatus(StrEnum):
+    complete = "complete"
+    failed = "failed"
+
+
 class AiUsagePurpose(StrEnum):
     chat = "chat"
     day = "day"

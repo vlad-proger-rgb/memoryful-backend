@@ -14,7 +14,8 @@ from app.ai.schemas import AiRunMetadata
 from app.ai.services.chats import ChatStore
 from app.ai.tracing import ai_run_config, usage_recorder
 from app.ai.utils import build_chat_model, get_default_chat_model
-from app.enums import AiRunName, AiRunTrigger, AiUsagePurpose, ChatRole
+from app.constants import CHAT_STOPPED_EARLY, CHAT_STOPPED_EARLY_NOTE, CHAT_TITLE_MAX_LEN
+from app.enums import AiRunName, AiRunTrigger, AiUsagePurpose, ChatRole, MessageStatus
 from app.models import Chat, ChatMessage
 from app.schemas import MessagePart, MessageSchema, TextPart, ToolPart
 
@@ -25,25 +26,30 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-TITLE_MAX_LEN = 60
-
 
 def _derive_title(content: str) -> str:
     stripped = " ".join(content.strip().split())
-    if len(stripped) <= TITLE_MAX_LEN:
+    if len(stripped) <= CHAT_TITLE_MAX_LEN:
         return stripped or "New chat"
-    return stripped[:TITLE_MAX_LEN].rstrip() + "..."
+    return stripped[:CHAT_TITLE_MAX_LEN].rstrip() + "..."
 
 
 def _add_message(
-    chat: Chat, role: ChatRole, parts: list[MessagePart], model_id: UUID | None = None
+    chat: Chat,
+    role: ChatRole,
+    parts: list[MessagePart],
+    model_id: UUID | None = None,
+    status: MessageStatus = MessageStatus.complete,
 ) -> MessageSchema:
     """Queue a message on the chat; `persist` saves it."""
-    message = MessageSchema(role=role, parts=parts, created_at=dt.datetime.now(dt.UTC))
+    message = MessageSchema(
+        role=role, parts=parts, status=status, created_at=dt.datetime.now(dt.UTC)
+    )
     chat.messages.append(
         ChatMessage(
             role=role,
             parts=[part.model_dump(mode="json") for part in parts],
+            status=status,
             created_at=message.created_at,
             model_id=model_id,
         )
@@ -52,8 +58,13 @@ def _add_message(
 
 
 def _history(chat: Chat) -> list[dict[str, str]]:
-    messages = (MessageSchema.model_validate(message) for message in chat.messages)
-    return [{"role": message.role, "content": message.content} for message in messages]
+    history = []
+    for message in (MessageSchema.model_validate(message) for message in chat.messages):
+        content = message.content
+        if message.status == MessageStatus.failed:
+            content += CHAT_STOPPED_EARLY_NOTE
+        history.append({"role": message.role, "content": content})
+    return history
 
 
 def _tool_parts(message: "AIMessage") -> list[ToolPart]:
@@ -154,6 +165,9 @@ class ChatAgent:
         }
 
         parts: list[MessagePart] = []
+        finished: set[str] = set()
+        status = MessageStatus.complete
+
         async for event in self._stream_reply(chat, system_prompt, access_token, session_id):
             if event["type"] == "token":
                 if parts and isinstance(parts[-1], TextPart):
@@ -162,11 +176,20 @@ class ChatAgent:
                     parts.append(TextPart(text=event["text"]))
             elif event["type"] == "toolCall":
                 parts.append(ToolPart(id=event["id"], name=event["name"], args=event["args"]))
-            elif event["type"] == "toolResult" and event["failed"]:
-                _mark_failed(parts, {event["id"]})
+            elif event["type"] == "toolResult":
+                finished.add(event["id"])
+                if event["failed"]:
+                    _mark_failed(parts, {event["id"]})
+            elif event["type"] == "error":
+                status = MessageStatus.failed
+
             yield event
 
-        reply = _add_message(chat, ChatRole.assistant, _trimmed(parts), chat.chat_model.id)
+        if status == MessageStatus.failed:
+            tools = (part.id for part in parts if isinstance(part, ToolPart))
+            _mark_failed(parts, {id_ for id_ in tools if id_ and id_ not in finished})
+
+        reply = _add_message(chat, ChatRole.assistant, _trimmed(parts), chat.chat_model.id, status)
         chat = await self.store.persist(chat, user_id, invalidate_list=is_new_chat)
 
         yield {
@@ -175,6 +198,7 @@ class ChatAgent:
             "title": chat.title,
             "content": reply.content,
             "parts": [part.model_dump(mode="json") for part in reply.parts],
+            "status": reply.status,
             "createdAt": reply.created_at.isoformat(),
         }
 
@@ -200,7 +224,7 @@ class ChatAgent:
         session_id: UUID | None,
     ) -> AsyncIterator[dict]:
         """Stream the reply, preferring the tool loop. If the agent fails before
-        emitting anything we fall back to a plain stream; if it fails mid-stream we
+        emitting anything we fall back to a plain stream; if either fails mid-stream we
         surface an error instead, so the user never sees duplicated text."""
         llm = build_chat_model(chat.chat_model)
         history = _history(chat)
@@ -222,18 +246,24 @@ class ChatAgent:
                 except Exception:
                     logger.exception("MCP agent stream failed (emitted=%s)", emitted)
                     if emitted:
-                        yield {
-                            "type": "error",
-                            "message": "The assistant stopped early. Please try again.",
-                        }
+                        yield {"type": "error", "message": CHAT_STOPPED_EARLY}
                         return
                     fallback = metadata.model_copy(update={"agent_failed": True})
                     config = ai_run_config(fallback, recorder)
                 else:
                     return
 
-            async for event in self._stream_plain(llm, config, system_prompt, history):
-                yield event
+            emitted = False
+            try:
+                async for event in self._stream_plain(llm, config, system_prompt, history):
+                    emitted = True
+                    yield event
+            except Exception:
+                if not emitted:
+                    raise
+                logger.exception("Plain chat stream failed partway")
+                yield {"type": "error", "message": CHAT_STOPPED_EARLY}
+
         except (asyncio.CancelledError, GeneratorExit):
             if recorder:
                 recorder.record_unfinished()
