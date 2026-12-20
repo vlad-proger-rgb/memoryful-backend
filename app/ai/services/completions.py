@@ -20,7 +20,7 @@ from app.schemas import MessagePart, MessageSchema, TextPart, ToolPart
 
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseChatModel
-    from langchain_core.messages import AIMessage, AIMessageChunk
+    from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
     from langchain_core.runnables import RunnableConfig
 
 logger = logging.getLogger(__name__)
@@ -60,6 +60,12 @@ def _tool_parts(message: "AIMessage") -> list[ToolPart]:
     return [
         ToolPart(id=call["id"], name=call["name"], args=call["args"]) for call in message.tool_calls
     ]
+
+
+def _mark_failed(parts: list[MessagePart], call_ids: set[str]) -> None:
+    for part in parts:
+        if isinstance(part, ToolPart) and part.id in call_ids:
+            part.failed = True
 
 
 def _trimmed(parts: list[MessagePart]) -> list[MessagePart]:
@@ -156,6 +162,8 @@ class ChatAgent:
                     parts.append(TextPart(text=event["text"]))
             elif event["type"] == "toolCall":
                 parts.append(ToolPart(id=event["id"], name=event["name"], args=event["args"]))
+            elif event["type"] == "toolResult" and event["failed"]:
+                _mark_failed(parts, {event["id"]})
             yield event
 
         reply = _add_message(chat, ChatRole.assistant, _trimmed(parts), chat.chat_model.id)
@@ -262,10 +270,15 @@ class ChatAgent:
                         "args": part.args,
                     }
             elif kind == "on_tool_end":
+                output: ToolMessage = event["data"]["output"]
+                failed = output.status == "error"
                 yield {
                     "type": "toolResult",
-                    "id": event["data"]["output"].tool_call_id,
+                    "id": output.tool_call_id,
                     "name": event["name"],
+                    "failed": failed,
+                    # The error text names internal hosts.
+                    "result": None if failed else output.text,
                 }
 
     async def _stream_plain(
@@ -323,7 +336,7 @@ class ChatAgent:
         """Run the MCP tool loop over the (cached) tools for this bearer, which the
         MCP server executes as that user (per-user isolation)."""
         from langchain.agents import create_agent
-        from langchain_core.messages import AIMessage
+        from langchain_core.messages import AIMessage, ToolMessage
 
         tools = await load_mcp_tools(access_token)
         agent = create_agent(llm, tools, system_prompt=system_prompt)
@@ -332,7 +345,11 @@ class ChatAgent:
         )
 
         parts: list[MessagePart] = []
+        failed: set[str] = set()
         for message in result["messages"][len(history) :]:
             if isinstance(message, AIMessage):
                 parts += [TextPart(text=message.text), *_tool_parts(message)]
+            elif isinstance(message, ToolMessage) and message.status == "error":
+                failed.add(message.tool_call_id)
+        _mark_failed(parts, failed)
         return parts

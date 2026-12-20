@@ -23,6 +23,7 @@ class TextPart(CamelModel):
 class ToolPart(ToolCallSchema):
     type: Literal["tool"] = "tool"
     id: str | None = None
+    failed: bool = False
 
 
 MessagePart = Annotated[TextPart | ToolPart, Field(discriminator="type")]
