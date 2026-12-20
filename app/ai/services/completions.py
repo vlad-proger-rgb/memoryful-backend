@@ -166,6 +166,7 @@ class ChatAgent:
             "chatId": str(chat.id),
             "title": chat.title,
             "content": reply.content,
+            "parts": [part.model_dump(mode="json") for part in reply.parts],
             "createdAt": reply.created_at.isoformat(),
         }
 
