@@ -49,7 +49,7 @@ class _FederatedChatAnthropic(ChatAnthropic):
     @cached_property
     def _client_params(self) -> dict[str, Any]:
         params = dict(super()._client_params)
-        params.pop("api_key")
+        params.pop("api_key", None)
         params["credentials"] = _federated_token
         return params
 
