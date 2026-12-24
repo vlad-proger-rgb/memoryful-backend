@@ -9,7 +9,7 @@ from app.schemas.media import ResolvedBackground
 
 
 class MonthBase(CamelModel):
-    year: int = Field(dt.date.today().year)
+    year: int = Field(default_factory=lambda: dt.date.today().year)
     month: int = Field(ge=1, le=12)
     description: str | None = None
     background_image: str | None = None
