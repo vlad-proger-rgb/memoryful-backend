@@ -86,13 +86,11 @@ async def test_update_changes_only_what_was_sent(
     assert month.top_day_timestamp == MIDNIGHT, "an unsent field was overwritten"
 
 
-async def test_updating_a_month_that_does_not_exist_writes_nothing(
+async def test_updating_a_month_that_does_not_exist_is_a_404(
     client: AsyncClient, db: AsyncSession, auth_headers: dict[str, str], user_id: UUID
 ) -> None:
-    # No rowcount guard on this route, so it answers 200 either way; what matters
-    # is that it does not conjure a row.
     response = await client.put("/months/", headers=auth_headers, json=_payload(month=11))
-    assert response.status_code == 200
+    assert response.status_code == 404
 
     assert (
         await db.scalar(

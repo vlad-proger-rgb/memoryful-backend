@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 from fastapi import (
@@ -7,7 +7,7 @@ from fastapi import (
     Depends,
     HTTPException,
 )
-from sqlalchemy import select, update
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import CACHE_TTL_DAYS
@@ -137,8 +137,12 @@ async def update_month(
         .where(Month.user_id == user_id, Month.year == data.year, Month.month == data.month)
         .values(**payload)
     )  # fmt: skip
-    await db.execute(stmt)
+    result = cast("CursorResult[Any]", await db.execute(stmt))
     await db.commit()
+
+    if result.rowcount == 0:
+        raise HTTPException(404, "Month not found")
+
     await clear_cache(CacheNamespace.months, user_id)
     background_tasks.add_task(storage_service.delete_objects, user_id, orphaned)
     return Msg(code=200, msg="Month updated")
