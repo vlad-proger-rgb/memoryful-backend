@@ -3,7 +3,6 @@
 from typing import Any
 from uuid import UUID, uuid4
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,7 +27,6 @@ def _payload(city_id: UUID, **overrides: Any) -> dict[str, Any]:
         "cityId": str(city_id),
         "content": "a day",
         "description": "short",
-        "steps": 1234,
     }
     body.update(overrides)
     return body
@@ -49,7 +47,6 @@ async def test_create_then_read_a_day(
     data = fetched.json()["data"]
     assert data["timestamp"] == TIMESTAMP
     assert data["content"] == "a day"
-    assert data["steps"] == 1234
 
 
 async def test_creating_the_same_day_twice_is_refused(
@@ -93,7 +90,6 @@ async def test_update_changes_only_what_was_sent(
     assert day is not None
     assert day.description == "rewritten"
     assert day.content == "a day", "an unsent field was overwritten"
-    assert day.steps == 1234
 
 
 async def test_toggle_starred_flips_and_flips_back(
@@ -181,7 +177,7 @@ async def test_listing_returns_only_the_callers_days(
     other, theirs = await make_user()
 
     await client.post(f"/days/{TIMESTAMP}", headers=mine, json=_payload(city_id))
-    db.add(Day(timestamp=TIMESTAMP, user_id=other.id, city_id=city_id, content="theirs", steps=0))
+    db.add(Day(timestamp=TIMESTAMP, user_id=other.id, city_id=city_id, content="theirs"))
     await db.flush()
 
     listing = await client.get("/days/", headers=theirs)
@@ -233,19 +229,6 @@ async def test_summary_has_no_today_when_today_is_unwritten(
     data = response.json()["data"]
     assert data["newest"] == TIMESTAMP
     assert data["today"] is None
-
-
-@pytest.mark.xfail(reason="DayListItem.steps is int, but Day.steps is nullable", strict=True)
-async def test_null_steps_does_not_break_the_listing(
-    client: AsyncClient, auth_headers: dict[str, str], city_id: UUID
-) -> None:
-    # Reachable from the API: PUT accepts an explicit null, and every later listing
-    # then fails to serialize — the whole list, not just this day.
-    await client.post(f"/days/{TIMESTAMP}", headers=auth_headers, json=_payload(city_id))
-    await client.put(f"/days/{TIMESTAMP}", headers=auth_headers, json={"steps": None})
-
-    listing = await client.get("/days/", headers=auth_headers)
-    assert listing.status_code == 200
 
 
 async def test_a_day_carries_the_model_that_wrote_its_insights(

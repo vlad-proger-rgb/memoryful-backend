@@ -88,21 +88,6 @@ def _apply_filters(
     if filters.created_before is not None:
         conditions.append(Day.timestamp <= filters.created_before)
 
-    if filters.steps:
-        for op, steps in filters.steps.items():
-            if op == "gt":
-                conditions.append(Day.steps > steps)
-            elif op == "lt":
-                conditions.append(Day.steps < steps)
-            elif op == "gte":
-                conditions.append(Day.steps >= steps)
-            elif op == "lte":
-                conditions.append(Day.steps <= steps)
-            elif op == "eq":
-                conditions.append(Day.steps == steps)
-            elif op == "ne":
-                conditions.append(Day.steps != steps)
-
     if filters.description:
         for op, description in filters.description.items():
             if op == "like":
@@ -138,7 +123,6 @@ def _list_item_options() -> tuple[ExecutableOption, ...]:
         load_only(
             Day.timestamp,
             Day.description,
-            Day.steps,
             Day.starred,
             Day.main_image,
         ),
@@ -222,7 +206,7 @@ async def get_days(
 
     Examples:
     - Basic usage: /days/
-    - With filters: /days/?filters={"starred":true,"steps":{"gt":5000}}
+    - With filters: /days/?filters={"starred":true,"description":{"like":"park"}}
     - With tags: /days/?tag_names=work,travel
     - With sorting: /days/?sort_field=timestamp&sort_order=desc
     """
@@ -406,7 +390,6 @@ async def create_day(
             city_id=data.city_id,
             description=data.description,
             content=data.content,
-            steps=data.steps,
             main_image=data.main_image,
             images=data.images,
             tags=tags,

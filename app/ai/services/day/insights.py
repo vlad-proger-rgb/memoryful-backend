@@ -135,7 +135,6 @@ async def generate_day_insights(
             [
                 f"Day date (UTC): {date.isoformat()}",
                 f"Description: {day.description or ''}",
-                f"Steps: {day.steps or 0}",
                 "Content:",
                 day.content,
                 "\n".join(existing_section_lines),

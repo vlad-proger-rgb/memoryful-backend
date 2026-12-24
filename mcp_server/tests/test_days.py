@@ -86,7 +86,7 @@ async def test_get_days_with_sort_and_tags() -> None:
 @pytest.mark.asyncio
 @respx.mock
 async def test_get_day_by_timestamp() -> None:
-    mock_data = _day_detail(steps=5000)
+    mock_data = _day_detail(content="A long walk")
     respx.get(api_url("/days/1700000000")).mock(
         return_value=Response(200, json={"code": 200, "msg": "ok", "data": mock_data})
     )
@@ -94,7 +94,7 @@ async def test_get_day_by_timestamp() -> None:
     result = await get_day_by_timestamp(1700000000)
 
     assert isinstance(result, dict)
-    assert result["steps"] == 5000
+    assert result["content"] == "A long walk"
 
 
 @pytest.mark.asyncio

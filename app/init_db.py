@@ -248,15 +248,6 @@ async def init_db(db: AsyncSession) -> None:
 
             timestamp = int(dt.datetime.combine(current_date, dt.time()).timestamp())
 
-            # Random values for the day
-            is_weekend = current_date.weekday() >= 5
-            is_weekday = not is_weekend
-
-            # Base steps: 2000-3000 on weekdays, 3000-5000 on weekends
-            base_steps = random.randint(2000, 3000) if is_weekday else random.randint(3000, 5000)
-            # Add some variation
-            steps = max(1000, base_steps + random.randint(-500, 2000))
-
             # Random city
             city = random.choice(cities)
 
@@ -329,8 +320,6 @@ async def init_db(db: AsyncSession) -> None:
             if day_tags:
                 day_content += f"I was focused on {', '.join([tag.name for tag in day_tags])}."
 
-            day_content += f" Walked {steps} steps today."
-
             # Add some random notes
             notes = [
                 "The weather was nice today.",
@@ -353,7 +342,6 @@ async def init_db(db: AsyncSession) -> None:
                 city_id=city.id,
                 description=random.choice(activities),
                 content=day_content,
-                steps=steps,
                 starred=random.random() > 0.9,  # 10% chance to be starred
                 main_image=None,
                 tags=day_tags,
@@ -383,7 +371,6 @@ From the middle of the bridge, the **Obolon skyline** looked beautiful — tall 
 
 As the sun began to set, I stopped for a few minutes just to take in the view — the reflections on the river, the slow rhythm of Kyiv, and that quiet feeling that everything is okay for a moment."""
 
-        steps = 20403
         starred = True
         main_image = None
         images: list[str] = []
@@ -422,7 +409,6 @@ As the sun began to set, I stopped for a few minutes just to take in the view �
             city_id=city_id,
             description=description,
             content=content,
-            steps=steps,
             starred=starred,
             main_image=main_image,
             images=images,

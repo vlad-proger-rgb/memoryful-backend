@@ -12,7 +12,6 @@ class DayBase(CamelModel):
 
 class DayListItem(DayBase):
     description: str | None = None
-    steps: int = 0
     starred: bool = False
     main_image: str | None = None
     city: "CityInDB"
@@ -23,7 +22,6 @@ class DayDetail(DayBase):
     content: str
     city: "CityDetail"
     description: str | None = None
-    steps: int = 0
     starred: bool = False
     main_image: str | None = None
     created_at: dt.datetime
@@ -50,7 +48,6 @@ class DayCreate(CamelModel):
     city_id: UUID
     description: str | None = None
     content: str
-    steps: int = 0
     main_image: str | None = None
     images: list[str] | None = Field(default_factory=list)
     trackable_progresses: list["DayTrackableProgressUpdate"] = Field(default_factory=list)
@@ -61,7 +58,6 @@ class DayUpdate(CamelModel):
     city_id: UUID | None = None
     description: str | None = None
     content: str | None = None
-    steps: int | None = None
     starred: bool | None = None
     main_image: str | None = None
     images: list[str] | None = None
@@ -73,10 +69,6 @@ class DayFilters(CamelModel):
     model_config = ConfigDict(
         populate_by_name=True,
         from_attributes=True,
-    )
-    steps: dict[str, int] | None = Field(
-        None,
-        description="Filter by steps. Operators: gt, lt, gte, lte, eq, ne. Example: {'gt': 5000}",
     )
     description: dict[str, str] | None = Field(
         None,

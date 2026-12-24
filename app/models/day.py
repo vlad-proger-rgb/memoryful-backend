@@ -37,7 +37,6 @@ class Day(Base, TimestampWithUpdateMixin):
     city_id: Mapped[UUID] = mapped_column(ForeignKey("cities.id"))
     description: Mapped[str | None]
     content: Mapped[str]
-    steps: Mapped[int | None]
     starred: Mapped[bool] = mapped_column(default=False)
     main_image: Mapped[str | None]
     images: Mapped[list[str] | None] = mapped_column(ARRAY(String))
