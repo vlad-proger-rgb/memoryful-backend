@@ -149,6 +149,41 @@ def _list_item_options() -> tuple[ExecutableOption, ...]:
     )  # fmt: skip
 
 
+def _detail_options() -> tuple[ExecutableOption, ...]:
+    return (
+        selectinload(Day.tags),
+        selectinload(Day.city)
+            .selectinload(City.country),
+        selectinload(Day.trackable_progresses)
+            .selectinload(TrackableProgress.trackable_item)
+            .selectinload(TrackableItem.type),
+        selectinload(Day.insights)
+            .selectinload(Insight.chat_model),
+    )  # fmt: skip
+
+
+def _to_day_detail(day: Day, *, locked_by_digest: bool = False) -> DayDetail:
+    progresses_by_type = defaultdict(list)
+    type_objects = {}
+
+    for progress in day.trackable_progresses:
+        trackable_type = progress.trackable_item.type
+        type_objects[trackable_type.id] = TrackableTypeInDB.model_validate(trackable_type)
+        progresses_by_type[trackable_type.id].append(DayTrackableProgress.model_validate(progress))
+
+    return DayDetail.model_validate(
+        {
+            **{k: v for k, v in day.__dict__.items() if not k.startswith("_")},
+            "trackable_progresses": [
+                TrackableTypeWithProgress(type=type_objects[type_id], progresses=progresses)
+                for type_id, progresses in progresses_by_type.items()
+            ],
+            "insights": [InsightInDB.model_validate(i) for i in day.insights],
+            "locked_by_digest": locked_by_digest,
+        }
+    )
+
+
 @router.get("/", response_model=Msg[list[DayListItem | DayDetail]])
 @cached(expire=CACHE_TTL_DAYS, namespace=CacheNamespace.days_list)
 async def get_days(
@@ -214,25 +249,14 @@ async def get_days(
     if offset is not None:
         stmt = stmt.offset(offset)
 
-    if view == "list":
-        stmt = stmt.options(*_list_item_options())
-    else:
-        stmt = stmt.options(
-            selectinload(Day.tags),
-            selectinload(Day.city)
-                .selectinload(City.country),
-            selectinload(Day.trackable_progresses)
-                .selectinload(TrackableProgress.trackable_item)
-                .selectinload(TrackableItem.type),
-        )  # fmt: skip
+    stmt = stmt.options(*(_list_item_options() if view == "list" else _detail_options()))
 
-    result = await db.execute(stmt)
-    days = list(result.scalars().unique())
+    days = (await db.scalars(stmt)).unique()
 
-    response_model = DayDetail if view == "detail" else DayListItem
-    return Msg(
-        code=200, msg="Days retrieved", data=[response_model.model_validate(day) for day in days]
-    )
+    data: list[DayListItem | DayDetail] = [
+        DayListItem.model_validate(day) if view == "list" else _to_day_detail(day) for day in days
+    ]
+    return Msg(code=200, msg="Days retrieved", data=data)
 
 
 @router.get("/summary", response_model=Msg[DaySummary])
@@ -279,15 +303,7 @@ async def get_random_day(
     stmt = (
         select(Day)
         .where(Day.user_id == user_id)
-        .options(
-            selectinload(Day.tags),
-            selectinload(Day.city)
-                .selectinload(City.country),
-            selectinload(Day.trackable_progresses)
-                .selectinload(TrackableProgress.trackable_item)
-                .selectinload(TrackableItem.type),
-            selectinload(Day.insights).selectinload(Insight.chat_model),
-        )
+        .options(*_detail_options())
         .order_by(func.random())
         .limit(1)
     )  # fmt: skip
@@ -303,33 +319,7 @@ async def get_random_day(
     if not day:
         raise HTTPException(404, "No days found in the given time range")
 
-    progresses_by_type = defaultdict(list)
-    type_objects = {}
-
-    for progress in day.trackable_progresses:
-        trackable_type = progress.trackable_item.type
-        type_objects[trackable_type.id] = TrackableTypeInDB.model_validate(trackable_type)
-        progresses_by_type[trackable_type.id].append(DayTrackableProgress.model_validate(progress))
-
-    trackable_progresses = [
-        TrackableTypeWithProgress(
-            type=type_objects[type_id],
-            progresses=progresses
-        )
-        for type_id, progresses in progresses_by_type.items()
-    ]  # fmt: skip
-
-    insights = [InsightInDB.model_validate(i) for i in day.insights]
-
-    day_data = {
-        **{k: v for k, v in day.__dict__.items() if not k.startswith("_")},
-        "trackable_progresses": trackable_progresses,
-        "insights": insights,
-    }
-
-    day_schema = DayDetail.model_validate(day_data)
-
-    return Msg(code=200, msg="Random day retrieved", data=day_schema)
+    return Msg(code=200, msg="Random day retrieved", data=_to_day_detail(day))
 
 
 @router.get("/{timestamp}", response_model=Msg[DayDetail])
@@ -341,49 +331,15 @@ async def get_day(
 ) -> Msg[DayDetail]:
     stmt = (
         select(Day)
-        .options(
-            selectinload(Day.tags),
-            selectinload(Day.city)
-                .selectinload(City.country),
-            selectinload(Day.trackable_progresses)
-                .selectinload(TrackableProgress.trackable_item)
-                .selectinload(TrackableItem.type),
-            selectinload(Day.insights).selectinload(Insight.chat_model),
-        )
+        .options(*_detail_options())
         .where(Day.timestamp == timestamp, Day.user_id == user_id)
     )  # fmt: skip
     day = await db.scalar(stmt)
     if not day:
         raise HTTPException(404, "Day not found")
 
-    progresses_by_type = defaultdict(list)
-    type_objects = {}
-
-    for progress in day.trackable_progresses:
-        trackable_type = progress.trackable_item.type
-        type_objects[trackable_type.id] = TrackableTypeInDB.model_validate(trackable_type)
-        progresses_by_type[trackable_type.id].append(DayTrackableProgress.model_validate(progress))
-
-    trackable_progresses = [
-        TrackableTypeWithProgress(
-            type=type_objects[type_id],
-            progresses=progresses
-        )
-        for type_id, progresses in progresses_by_type.items()
-    ]  # fmt: skip
-
-    insights = [InsightInDB.model_validate(i) for i in day.insights]
-
-    day_data = {
-        **{k: v for k, v in day.__dict__.items() if not k.startswith("_")},
-        "trackable_progresses": trackable_progresses,
-        "insights": insights,
-        "locked_by_digest": await _locked_by_digest(db, day),
-    }
-
-    day_schema = DayDetail.model_validate(day_data)
-
-    return Msg(code=200, msg="Day retrieved", data=day_schema)
+    day_detail = _to_day_detail(day, locked_by_digest=await _locked_by_digest(db, day))
+    return Msg(code=200, msg="Day retrieved", data=day_detail)
 
 
 async def _locked_by_digest(db: AsyncSession, day: Day) -> bool:

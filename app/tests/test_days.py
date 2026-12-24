@@ -9,7 +9,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enums import InsightKind
-from app.models import Day, Insight, Tag
+from app.models import (
+    Day,
+    Insight,
+    Tag,
+    TrackableItem,
+    TrackableProgress,
+    TrackableType,
+)
 
 from .conftest import MakeUser
 
@@ -271,3 +278,49 @@ async def test_a_day_carries_the_model_that_wrote_its_insights(
     insights = fetched.json()["data"]["insights"]
     assert [i["kind"] for i in insights] == ["observation"]
     assert insights[0]["chatModel"]["id"] == str(chat_model_id)
+
+
+async def test_the_detailed_listing_carries_insights_and_grouped_trackables(
+    client: AsyncClient,
+    db: AsyncSession,
+    auth_headers: dict[str, str],
+    city_id: UUID,
+    user_id: UUID,
+    chat_model_id: UUID,
+) -> None:
+    """Only MCP agents ask for this view, so the app itself never shows it breaking."""
+    created = await client.post(f"/days/{TIMESTAMP}", headers=auth_headers, json=_payload(city_id))
+    assert created.status_code == 200, created.text
+
+    kind = TrackableType(user_id=user_id, name="reading", value_type="number")
+    db.add(kind)
+    await db.flush()
+    item = TrackableItem(user_id=user_id, type_id=kind.id, title="A book")
+    db.add(item)
+    await db.flush()
+    db.add_all(
+        [
+            TrackableProgress(
+                user_id=user_id, timestamp=TIMESTAMP, trackable_item_id=item.id, value=12
+            ),
+            Insight(
+                user_id=user_id,
+                model_id=chat_model_id,
+                timestamp=TIMESTAMP,
+                kind=InsightKind.observation,
+                description="You read more",
+                content="Twelve pages today.",
+            ),
+        ]
+    )
+    await db.flush()
+    db.expire_all()
+
+    listing = await client.get("/days/", headers=auth_headers, params={"view": "detail"})
+    assert listing.status_code == 200, listing.text
+
+    [day] = listing.json()["data"]
+    assert [i["description"] for i in day["insights"]] == ["You read more"]
+    [group] = day["trackableProgresses"]
+    assert group["type"]["name"] == "reading"
+    assert [p["value"] for p in group["progresses"]] == [12]
