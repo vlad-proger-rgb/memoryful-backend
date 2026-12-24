@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'app/**'
+      - 'mcp_server/**'
       - 'docker/Dockerfile'
       - 'docker/Dockerfile.celery'
       - 'docker/docker-compose.vm.yml'
