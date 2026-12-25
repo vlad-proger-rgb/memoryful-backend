@@ -10,7 +10,7 @@ from app.core.cache import cached, clear_cache
 from app.core.database import get_db
 from app.core.deps import StorageServiceDep, get_current_user
 from app.core.storage.service import StorageService
-from app.core.storage.utils import is_video_key
+from app.core.storage.utils import ensure_owned_keys, is_video_key, owns_key
 from app.enums import CacheNamespace, WorkspacePage
 from app.models import WorkspaceBackground
 from app.schemas import Msg, ResolvedBackground
@@ -47,7 +47,7 @@ async def _response(
             is_video=is_video_key(row.object_key),
         )
         for row in rows
-        if row.page in known
+        if row.page in known and owns_key(user_id, row.object_key)
     }  # fmt: skip
     return Msg(
         code=200,
@@ -75,6 +75,11 @@ async def update_my_workspace(
     storage_service: StorageServiceDep,
     background_tasks: BackgroundTasks,
 ) -> Msg[WorkspaceInDB]:
+    ensure_owned_keys(
+        user_id,
+        [background.key for background in body.backgrounds.values() if background.key is not None],
+    )
+
     existing = {row.page: row for row in await _rows(db, user_id)}
     orphaned: set[str] = set()
 

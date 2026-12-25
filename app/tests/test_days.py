@@ -3,6 +3,7 @@
 from typing import Any
 from uuid import UUID, uuid4
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -307,3 +308,29 @@ async def test_the_detailed_listing_carries_insights_and_grouped_trackables(
     [group] = day["trackableProgresses"]
     assert group["type"]["name"] == "reading"
     assert [p["value"] for p in group["progresses"]] == [12]
+
+
+@pytest.mark.parametrize("field", ["mainImage", "images"])
+async def test_another_users_image_is_rejected_and_not_persisted(
+    client: AsyncClient,
+    db: AsyncSession,
+    auth_headers: dict[str, str],
+    user_id: UUID,
+    city_id: UUID,
+    make_user: MakeUser,
+    field: str,
+) -> None:
+    stranger, _ = await make_user()
+    foreign = f"users/{stranger.id}/calendar/days/2023/11/14/day_image/abc_photo.jpg"
+    image = {field: foreign if field == "mainImage" else [foreign]}
+    url = f"/days/{TIMESTAMP}"
+    stored = select(Day.main_image, Day.images).where(Day.user_id == user_id)
+
+    created = await client.post(url, headers=auth_headers, json=_payload(city_id, **image))
+    assert created.status_code == 403
+    assert (await db.execute(stored)).all() == [], "a rejected create was persisted"
+
+    await client.post(url, headers=auth_headers, json=_payload(city_id, mainImage=""))
+    updated = await client.put(url, headers=auth_headers, json=image)
+    assert updated.status_code == 403
+    assert (await db.execute(stored)).all() == [("", [])], "a rejected update was persisted"

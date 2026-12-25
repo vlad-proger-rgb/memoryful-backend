@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -75,6 +76,15 @@ def validate_content_type(intent: StorageUploadIntent, content_type: str) -> Non
         if content_type.startswith("image/") or content_type.startswith("video/"):
             return
         raise HTTPException(400, "Only image/video uploads are allowed for workspace background")
+
+
+def owns_key(user_id: UUID, object_key: str) -> bool:
+    return object_key.startswith(f"users/{user_id}/")
+
+
+def ensure_owned_keys(user_id: UUID, object_keys: Iterable[str]) -> None:
+    if not all(owns_key(user_id, key) for key in object_keys):
+        raise HTTPException(403, "Access denied")
 
 
 def is_video_key(object_key: str) -> bool:

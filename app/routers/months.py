@@ -15,7 +15,13 @@ from app.core.cache import cached, clear_cache
 from app.core.database import get_db
 from app.core.deps import StorageServiceDep, get_current_user
 from app.core.storage.service import StorageService
-from app.core.storage.utils import is_video_key, orphaned_keys
+from app.core.storage.utils import (
+    as_key_set,
+    ensure_owned_keys,
+    is_video_key,
+    orphaned_keys,
+    owns_key,
+)
 from app.enums import CacheNamespace
 from app.models import Month
 from app.schemas import (
@@ -38,7 +44,7 @@ async def _with_resolved(
 ) -> M:
     model = M.model_validate(month)
 
-    if month.background_image:
+    if month.background_image and owns_key(user_id, month.background_image):
         model.resolved = ResolvedBackground(
             key=month.background_image,
             url=await storage.resolve_url(user_id, month.background_image),
@@ -97,6 +103,8 @@ async def create_month(
     user_id: Annotated[UUID, Depends(get_current_user())],
     data: MonthBase,
 ) -> Msg[None]:
+    ensure_owned_keys(user_id, as_key_set(data.background_image))
+
     db.add(
         Month(
             year=data.year,
@@ -130,7 +138,10 @@ async def update_month(
         )
     )
     # An unsent field keeps its current value, so it must not count as orphaned.
-    orphaned = orphaned_keys(previous_image, payload.get("background_image", previous_image))
+    next_image = payload.get("background_image", previous_image)
+    orphaned = orphaned_keys(previous_image, next_image)
+    # Only a changed key is checked, so a month already holding a bad one stays editable.
+    ensure_owned_keys(user_id, as_key_set(next_image) - as_key_set(previous_image))
 
     stmt = (
         update(Month)

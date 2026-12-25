@@ -9,7 +9,6 @@ from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID
 
-import pytest
 import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -194,12 +193,13 @@ async def test_workspace_needs_a_token(client: AsyncClient) -> None:
     assert (await client.put("/workspaces/me", json=_put())).status_code == 401
 
 
-@pytest.mark.xfail(reason="the row is committed before the response resolves it", strict=True)
 async def test_a_rejected_background_is_not_persisted(
-    client: AsyncClient, db: AsyncSession, auth_headers: dict[str, str], make_user: MakeUser
+    client: AsyncClient,
+    db: AsyncSession,
+    auth_headers: dict[str, str],
+    user_id: UUID,
+    make_user: MakeUser,
 ) -> None:
-    # The key is stored verbatim, then _response resolves it and the presign guard
-    # answers 403 — after the commit. The workspace then 403s on every later read.
     stranger, _ = await make_user()
 
     rejected = await client.put(
@@ -207,7 +207,27 @@ async def test_a_rejected_background_is_not_persisted(
         headers=auth_headers,
         json=_put(dashboard={"key": _background(stranger.id)}),
     )
-    assert rejected.status_code in (400, 403)
+    assert rejected.status_code == 403
 
-    assert await db.scalar(select(WorkspaceBackground)) is None, "a rejected write was persisted"
+    stored = select(WorkspaceBackground).where(WorkspaceBackground.user_id == user_id)
+    assert await db.scalar(stored) is None, "a rejected write was persisted"
     assert (await client.get("/workspaces/me", headers=auth_headers)).status_code == 200
+
+
+async def test_an_unresolvable_background_is_left_out(
+    client: AsyncClient,
+    db: AsyncSession,
+    auth_headers: dict[str, str],
+    user_id: UUID,
+    make_user: MakeUser,
+) -> None:
+    stranger, _ = await make_user()
+    for page, owner_id in ((WorkspacePage.DASHBOARD, stranger.id), (WorkspacePage.MONTH, user_id)):
+        db.add(
+            WorkspaceBackground(user_id=user_id, page=page.value, object_key=_background(owner_id))
+        )
+    await db.flush()
+
+    response = await client.get("/workspaces/me", headers=auth_headers)
+    assert response.status_code == 200, response.text
+    assert set(response.json()["data"]["backgrounds"]) == {"month"}

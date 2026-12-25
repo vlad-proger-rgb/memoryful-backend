@@ -7,7 +7,6 @@ address the row through the body instead of the path.
 from typing import Any
 from uuid import UUID
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -146,18 +145,53 @@ async def test_creating_the_same_month_twice_is_a_conflict(
     assert second.json()["detail"] == "Record already exists"
 
 
-@pytest.mark.xfail(reason="one unresolvable background 403s the whole year", strict=True)
-async def test_an_unresolvable_background_does_not_break_the_year(
-    client: AsyncClient, auth_headers: dict[str, str], make_user: MakeUser
+def _background(user_id: UUID) -> str:
+    return f"users/{user_id}/calendar/months/2019/04/abc_bg.jpg"
+
+
+async def test_another_users_background_is_rejected_and_not_persisted(
+    client: AsyncClient,
+    db: AsyncSession,
+    auth_headers: dict[str, str],
+    user_id: UUID,
+    make_user: MakeUser,
 ) -> None:
-    # background_image is stored verbatim; _with_resolved then presigns it, and a key
-    # outside the caller's prefix makes the guard 403 the entire listing.
     stranger, _ = await make_user()
-    foreign = f"users/{stranger.id}/calendar/months/2019/04/abc_bg.jpg"
+    foreign = _payload(backgroundImage=_background(stranger.id))
+    stored = select(Month.background_image).where(Month.user_id == user_id)
 
-    created = await client.post(
-        "/months/", headers=auth_headers, json=_payload(backgroundImage=foreign)
+    created = await client.post("/months/", headers=auth_headers, json=foreign)
+    assert created.status_code == 403
+    assert (await db.scalars(stored)).all() == [], "a rejected create was persisted"
+
+    await client.post("/months/", headers=auth_headers, json=_payload())
+    updated = await client.put("/months/", headers=auth_headers, json=foreign)
+    assert updated.status_code == 403
+    assert (await db.scalars(stored)).all() == [None], "a rejected update was persisted"
+
+
+async def test_an_unresolvable_background_does_not_break_the_year(
+    client: AsyncClient,
+    db: AsyncSession,
+    auth_headers: dict[str, str],
+    user_id: UUID,
+    make_user: MakeUser,
+) -> None:
+    stranger, _ = await make_user()
+    foreign = _background(stranger.id)
+    db.add(Month(user_id=user_id, year=YEAR, month=MONTH, background_image=foreign))
+    db.add(Month(user_id=user_id, year=YEAR, month=5, background_image=_background(user_id)))
+    await db.flush()
+
+    listing = await client.get(f"/months/{YEAR}", headers=auth_headers)
+    assert listing.status_code == 200, listing.text
+    resolved = {m["month"]: m["resolved"] for m in listing.json()["data"]}
+    assert resolved[MONTH] is None
+    assert resolved[5]["url"], "a bad neighbor cost a valid background its URL"
+
+    edited = await client.put(
+        "/months/",
+        headers=auth_headers,
+        json=_payload(description="edited", backgroundImage=foreign),
     )
-    assert created.status_code in (200, 400, 403)
-
-    assert (await client.get(f"/months/{YEAR}", headers=auth_headers)).status_code == 200
+    assert edited.status_code == 200, "a month holding a bad key could not be edited"

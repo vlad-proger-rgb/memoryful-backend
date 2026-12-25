@@ -22,7 +22,7 @@ from app.constants import CACHE_TTL_DAYS
 from app.core.cache import cached, clear_cache
 from app.core.database import get_db
 from app.core.deps import StorageServiceDep, get_current_user, get_session_id, require_ai_budget
-from app.core.storage.utils import as_key_set
+from app.core.storage.utils import as_key_set, ensure_owned_keys
 from app.enums import AiRunTrigger, CacheNamespace
 from app.enums.sorting import DaySortField, SortOrder
 from app.models import City, Day, Insight, Tag, TrackableItem, TrackableProgress, WeekDigest
@@ -359,6 +359,8 @@ async def create_day(
     timestamp: int,
     data: DayCreate,
 ) -> Msg[None]:
+    ensure_owned_keys(user_id, as_key_set(data.main_image) | as_key_set(data.images))
+
     exists_stmt = select(exists().where(Day.timestamp == timestamp, Day.user_id == user_id))
     exists_result = await db.execute(exists_stmt)
     exists_day = exists_result.scalar_one_or_none()
@@ -484,6 +486,8 @@ async def update_day(
         update_data.get("images", day.images)
     )
     orphaned = before - after
+    # Only new keys are checked, so a day already holding a bad one stays editable.
+    ensure_owned_keys(user_id, after - before)
 
     if update_data:
         stmt = (

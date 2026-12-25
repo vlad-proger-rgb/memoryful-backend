@@ -11,6 +11,7 @@ from app.core.config import cache_redis, get_s3_client, get_s3_presign_client
 from app.core.settings import get_settings
 from app.core.storage.utils import (
     build_object_key,
+    owns_key,
     validate_content_type,
 )
 from app.schemas.storage import (
@@ -89,7 +90,7 @@ class StorageService:
         user_id: UUID,
         request: PresignGetRequest,
     ) -> PresignGetResponse:
-        if not request.object_key.startswith(f"users/{user_id}/"):
+        if not owns_key(user_id, request.object_key):
             logger.warning(f"Access denied for user {user_id} to object: {request.object_key}")
             raise HTTPException(403, "Access denied")
 
@@ -145,7 +146,7 @@ class StorageService:
         only leaves an orphan behind.
         """
         for object_key in object_keys:
-            if not object_key.startswith(f"users/{user_id}/"):
+            if not owns_key(user_id, object_key):
                 logger.warning(f"Refusing to delete object outside user {user_id}: {object_key}")
                 continue
 
