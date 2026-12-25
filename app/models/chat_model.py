@@ -3,6 +3,11 @@ from decimal import Decimal
 from sqlalchemy import Enum, Numeric, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.constants import (
+    CHARS_PER_TOKEN,
+    CHAT_MESSAGE_CONTEXT_SHARE,
+    CHAT_MESSAGE_MAX_CHARS,
+)
 from app.core.database import Base
 from app.enums import Gateway, Provider
 from app.models._mixins import ActiveStatusMixin, IDMixin
@@ -31,6 +36,13 @@ class ChatModel(Base, IDMixin, ActiveStatusMixin):
     ai_model_preferences: Mapped[list["AiModelPreference"]] = relationship(
         back_populates="chat_model"
     )
+
+    @property
+    def max_message_chars(self) -> int:
+        if self.context_limit is None:
+            return CHAT_MESSAGE_MAX_CHARS
+        share = int(self.context_limit * CHAT_MESSAGE_CONTEXT_SHARE * CHARS_PER_TOKEN)
+        return min(share, CHAT_MESSAGE_MAX_CHARS)
 
 
 from .ai_model_preference import AiModelPreference

@@ -89,7 +89,6 @@ async def test_paid_plan_gets_the_larger_budget(
 @pytest.mark.parametrize(
     ("method", "path", "body"),
     [
-        ("POST", "/ai/completions/", {"content": "hi"}),
         ("POST", "/ai/completions/stream", {"content": "hi"}),
         ("POST", "/week-digests/generate", None),
         ("POST", f"/days/{TIMESTAMP}/analyze", None),

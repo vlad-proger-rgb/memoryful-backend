@@ -61,10 +61,4 @@ class CompletionCreate(CamelModel):
     content: str
 
 
-class CompletionResponse(CamelModel):
-    chat_id: UUID
-    title: str
-    message: MessageSchema
-
-
 from .chat_model import ChatModelInDB

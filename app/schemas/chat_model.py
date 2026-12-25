@@ -21,3 +21,4 @@ class ChatModelInDB(CamelModel):
     label: str
     name: str
     provider: Provider
+    max_message_chars: int

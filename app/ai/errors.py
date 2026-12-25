@@ -18,3 +18,11 @@ def handle_openai_model_error(e: OpenAIError) -> NoReturn:
             f"{settings.local_llm_model} (to download it)."
         ) from e
     raise
+
+
+class ChatTurnStoppedError(Exception):
+    """A chat turn hit one of its limits. `message` is shown to the user."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message

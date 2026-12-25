@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.messages import AIMessageChunk
 from langchain_core.runnables import RunnableLambda
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,10 +30,6 @@ class FakeLLM:
         transaction = self.db.sync_session.get_transaction()
         self.holds_connection.append(bool(transaction and transaction._connections))
 
-    async def ainvoke(self, messages: Any, config: Any = None) -> AIMessage:
-        self._record()
-        return AIMessage(content="A reply")
-
     async def astream(self, messages: Any, config: Any = None) -> AsyncIterator[AIMessageChunk]:
         self._record()
         yield AIMessageChunk(content="A reply")
@@ -44,20 +40,6 @@ class FakeLLM:
             return AIItemList(items=[AIItem(description="Walked a lot", content="Many steps.")])
 
         return RunnableLambda(reply)
-
-
-async def test_completion_calls_the_model_without_a_connection(
-    db: AsyncSession, user_id: UUID, chat_model_id: UUID, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    llm = FakeLLM(db)
-    monkeypatch.setattr(completions, "build_chat_model", lambda _model: llm)
-    chat, message = await ChatAgent(db).run_completion(
-        user_id, chat_id=None, model_id=chat_model_id, content="Hello"
-    )
-
-    assert llm.holds_connection == [False]
-    assert [part.model_dump() for part in message.parts] == [{"type": "text", "text": "A reply"}]
-    assert [m.role for m in chat.messages] == ["user", "assistant"]
 
 
 async def test_streamed_completion_calls_the_model_without_a_connection(

@@ -9,12 +9,18 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.context import ChatContextBuilder
+from app.ai.errors import ChatTurnStoppedError
 from app.ai.mcp import load_mcp_tools
 from app.ai.schemas import AiRunMetadata
 from app.ai.services.chats import ChatStore
+from app.ai.streaming import stop_when_silent
 from app.ai.tracing import ai_run_config, usage_recorder
 from app.ai.utils import build_chat_model, get_default_chat_model
-from app.constants import CHAT_STOPPED_EARLY, CHAT_STOPPED_EARLY_NOTE, CHAT_TITLE_MAX_LEN
+from app.constants import (
+    CHAT_STOPPED_EARLY,
+    CHAT_STOPPED_EARLY_NOTE,
+    CHAT_TITLE_MAX_LEN,
+)
 from app.enums import AiRunName, AiRunTrigger, AiUsagePurpose, ChatRole, MessageStatus
 from app.models import Chat, ChatMessage
 from app.schemas import MessagePart, MessageSchema, TextPart, ToolPart
@@ -23,6 +29,8 @@ if TYPE_CHECKING:
     from langchain_core.language_models import BaseChatModel
     from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
     from langchain_core.runnables import RunnableConfig
+
+    from app.ai.usage import UsageRecorder
 
 logger = logging.getLogger(__name__)
 
@@ -95,45 +103,8 @@ class ChatAgent:
         self.db = db
         self.store = ChatStore(db)
         self.context = ChatContextBuilder(db)
-
-    async def _open_chat(
-        self, user_id: UUID, chat_id: UUID | None, model_id: UUID | None, content: str
-    ) -> Chat:
-        if chat_id is None:
-            if not model_id:
-                raise HTTPException(400, "model_id is required to start a new chat")
-            return await self.store.new(user_id, model_id, title=_derive_title(content))
-
-        chat = await self.store.load(chat_id, user_id)
-        if model_id and model_id != chat.model_id:
-            chat.chat_model = await self.store.active_model(model_id)
-        elif not chat.chat_model.is_active:
-            chat.chat_model = await get_default_chat_model(self.db)
-        return chat
-
-    async def run_completion(
-        self,
-        user_id: UUID,
-        *,
-        chat_id: UUID | None,
-        model_id: UUID | None,
-        content: str,
-        session_id: UUID | None = None,
-        access_token: str | None = None,
-    ) -> tuple[Chat, MessageSchema]:
-        is_new_chat = chat_id is None
-
-        chat = await self._open_chat(user_id, chat_id, model_id, content)
-
-        system_prompt = await self.context.system_prompt(user_id)
-        await self.db.commit()
-
-        _add_message(chat, ChatRole.user, [TextPart(text=content)])
-        parts = await self._generate_reply(chat, system_prompt, access_token, session_id)
-        reply = _add_message(chat, ChatRole.assistant, _trimmed(parts), chat.chat_model.id)
-        chat = await self.store.persist(chat, user_id, invalidate_list=is_new_chat)
-
-        return chat, reply
+        self.config: RunnableConfig = {}
+        self.recorder: UsageRecorder | None = None
 
     async def stream_completion(
         self,
@@ -145,9 +116,8 @@ class ChatAgent:
         session_id: UUID | None = None,
         access_token: str | None = None,
     ) -> AsyncIterator[dict]:
-        """Same turn as `run_completion`, but yielded as events: a `start`, then
-        `token` / `toolCall` / `toolResult` as they happen, then `done` once the
-        reply is persisted."""
+        """Yields a `start`, then `token` / `toolCall` / `toolResult` as they happen, then
+        `done` once the reply is persisted."""
         is_new_chat = chat_id is None
 
         chat = await self._open_chat(user_id, chat_id, model_id, content)
@@ -201,19 +171,46 @@ class ChatAgent:
             "createdAt": reply.created_at.isoformat(),
         }
 
-    def _run_metadata(
-        self, chat: Chat, *, session_id: UUID | None, streamed: bool, history_messages: int
-    ) -> AiRunMetadata:
-        return AiRunMetadata(
+    async def _open_chat(
+        self, user_id: UUID, chat_id: UUID | None, model_id: UUID | None, content: str
+    ) -> Chat:
+        if chat_id is None:
+            if not model_id:
+                raise HTTPException(400, "model_id is required to start a new chat")
+            chat = await self.store.new(user_id, model_id, title=_derive_title(content))
+        else:
+            chat = await self.store.load(chat_id, user_id)
+            if model_id and model_id != chat.model_id:
+                chat.chat_model = await self.store.active_model(model_id)
+            elif not chat.chat_model.is_active:
+                chat.chat_model = await get_default_chat_model(self.db)
+
+        limit = chat.chat_model.max_message_chars
+        if len(content) > limit:
+            raise HTTPException(
+                422,
+                f"Your message is too long for {chat.chat_model.label}: "
+                f"{len(content):,} of {limit:,} characters. Please shorten it.",
+            )
+        return chat
+
+    def _start_run(
+        self, chat: Chat, session_id: UUID | None, *, agent_failed: bool = False
+    ) -> None:
+        metadata = AiRunMetadata(
             model=chat.chat_model,
             user_id=chat.user_id,
             purpose=AiUsagePurpose.chat,
             trigger=AiRunTrigger.user,
             session_id=session_id,
             chat_id=chat.id,
-            streamed=streamed,
-            history_messages=history_messages,
+            history_messages=len(chat.messages),
+            agent_failed=agent_failed or None,
         )
+        self.recorder = self.recorder or usage_recorder(metadata)
+        self.config = ai_run_config(metadata, self.recorder)
+        # LangGraph's default of 25 steps would end the turn long before `ChatTurnLimits` does.
+        self.config["recursion_limit"] = 10_000
 
     async def _stream_reply(
         self,
@@ -227,62 +224,73 @@ class ChatAgent:
         surface an error instead, so the user never sees duplicated text."""
         llm = build_chat_model(chat.chat_model)
         history = _history(chat)
-        metadata = self._run_metadata(
-            chat, session_id=session_id, streamed=True, history_messages=len(history)
-        )
-        recorder = usage_recorder(metadata)
-        config = ai_run_config(metadata, recorder)
+        self._start_run(chat, session_id)
+        emitted = False
 
         try:
             if access_token:
-                emitted = False
                 try:
                     async for event in self._stream_agent(
-                        llm, config, system_prompt, history, access_token
+                        llm, system_prompt, history, access_token, chat.user_id
                     ):
                         emitted = True
                         yield event
+                except ChatTurnStoppedError:
+                    raise
                 except Exception:
                     logger.exception("MCP agent stream failed (emitted=%s)", emitted)
                     if emitted:
                         yield {"type": "error", "message": CHAT_STOPPED_EARLY}
                         return
-                    fallback = metadata.model_copy(update={"agent_failed": True})
-                    config = ai_run_config(fallback, recorder)
+                    self._start_run(chat, session_id, agent_failed=True)
                 else:
                     return
 
-            emitted = False
             try:
-                async for event in self._stream_plain(llm, config, system_prompt, history):
+                async for event in self._stream_plain(llm, system_prompt, history):
                     emitted = True
                     yield event
+            except ChatTurnStoppedError:
+                raise
             except Exception:
                 if not emitted:
                     raise
                 logger.exception("Plain chat stream failed partway")
                 yield {"type": "error", "message": CHAT_STOPPED_EARLY}
 
+        except ChatTurnStoppedError as e:
+            logger.warning("Chat turn stopped: %s", e.message)
+            if self.recorder:
+                self.recorder.record_unfinished()
+            if not emitted:
+                raise
+            yield {"type": "error", "message": e.message}
         except (asyncio.CancelledError, GeneratorExit):
-            if recorder:
-                recorder.record_unfinished()
+            if self.recorder:
+                self.recorder.record_unfinished()
             raise
 
     async def _stream_agent(
         self,
         llm: "BaseChatModel",
-        config: "RunnableConfig",
         system_prompt: str,
         history: list[dict[str, str]],
         access_token: str,
+        user_id: UUID,
     ) -> AsyncIterator[dict]:
         from langchain.agents import create_agent
 
-        tools = await load_mcp_tools(access_token)
-        agent = create_agent(llm, tools, system_prompt=system_prompt)
+        from app.ai.middlewares import ChatTurnLimits
 
-        async for event in agent.astream_events(
-            {"messages": [*history]}, {**config, "run_name": AiRunName.chat}
+        tools = await load_mcp_tools(access_token)
+        agent = create_agent(
+            llm, tools, system_prompt=system_prompt, middleware=[ChatTurnLimits(user_id)]
+        )
+
+        async for event in stop_when_silent(
+            agent.astream_events(
+                {"messages": [*history]}, {**self.config, "run_name": AiRunName.chat}
+            )
         ):
             kind = event.get("event")
             if kind == "on_chat_model_stream":
@@ -313,72 +321,15 @@ class ChatAgent:
     async def _stream_plain(
         self,
         llm: "BaseChatModel",
-        config: "RunnableConfig",
         system_prompt: str,
         history: list[dict[str, str]],
     ) -> AsyncIterator[dict]:
-        async for chunk in llm.astream(
-            [{"role": "system", "content": system_prompt}, *history],
-            {**config, "run_name": AiRunName.chat_plain},
+        async for chunk in stop_when_silent(
+            llm.astream(
+                [{"role": "system", "content": system_prompt}, *history],
+                {**self.config, "run_name": AiRunName.chat_plain},
+            )
         ):
             text = chunk.text
             if text:
                 yield {"type": "token", "text": text}
-
-    async def _generate_reply(
-        self,
-        chat: Chat,
-        system_prompt: str,
-        access_token: str | None,
-        session_id: UUID | None,
-    ) -> list[MessagePart]:
-        """Reply to the chat's current history. With a bearer this runs the MCP loop;
-        without one (or on any MCP failure) it falls back to plain completion."""
-        llm = build_chat_model(chat.chat_model)
-        history = _history(chat)
-        metadata = self._run_metadata(
-            chat, session_id=session_id, streamed=False, history_messages=len(history)
-        )
-        config = ai_run_config(metadata)
-
-        if access_token:
-            try:
-                return await self._run_agent(llm, config, system_prompt, history, access_token)
-            except Exception:
-                logger.exception("MCP agent loop failed; falling back to plain completion")
-                config = ai_run_config(metadata.model_copy(update={"agent_failed": True}))
-
-        response = await llm.ainvoke(
-            [{"role": "system", "content": system_prompt}, *history],
-            {**config, "run_name": AiRunName.chat_plain},
-        )
-        return [TextPart(text=response.text)]
-
-    async def _run_agent(
-        self,
-        llm: "BaseChatModel",
-        config: "RunnableConfig",
-        system_prompt: str,
-        history: list[dict[str, str]],
-        access_token: str,
-    ) -> list[MessagePart]:
-        """Run the MCP tool loop over the (cached) tools for this bearer, which the
-        MCP server executes as that user (per-user isolation)."""
-        from langchain.agents import create_agent
-        from langchain_core.messages import AIMessage, ToolMessage
-
-        tools = await load_mcp_tools(access_token)
-        agent = create_agent(llm, tools, system_prompt=system_prompt)
-        result = await agent.ainvoke(
-            {"messages": [*history]}, {**config, "run_name": AiRunName.chat}
-        )
-
-        parts: list[MessagePart] = []
-        failed: set[str] = set()
-        for message in result["messages"][len(history) :]:
-            if isinstance(message, AIMessage):
-                parts += [TextPart(text=message.text), *_tool_parts(message)]
-            elif isinstance(message, ToolMessage) and message.status == "error":
-                failed.add(message.tool_call_id)
-        _mark_failed(parts, failed)
-        return parts
